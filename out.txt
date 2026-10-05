@@ -1,0 +1,7 @@
+2026-09-17 16:42:54  emailer started: sending 3 days before each date, checking every 10 minutes
+2026-09-17 16:42:55  reading tab "Camera"
+2026-09-17 16:42:55  sent to Wayne <wayne-bu@ucwc-pa.org>: Sunday Streaming Camera operator on Sunday, September 20, 2026 password  return address wayne-bu@gmail.com
+2026-09-17 16:42:56  could not email wayne-bu@ucwc-pa.org (row 3): curl failed (exit 67): curl: (67) Login denied
+2026-09-17 16:42:56  sent to Test <wbullaughey@gmail.com>: Sunday Streaming Camera operator on Sunday, September 20, 2026 password  return address wayne-bu@gmail.com
+2026-09-17 16:42:56  could not email wbullaughey@gmail.com (row 4): curl failed (exit 67): curl: (67) Login denied
+2026-09-17 16:42:56  checked 2 people: 0 sent, 2 failed

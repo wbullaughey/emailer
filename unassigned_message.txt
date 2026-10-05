@@ -1,0 +1,7 @@
+Subject: No one is scheduled for {tab} on {date}
+
+Hi {name},
+
+No one is signed up for {tab} on {date}.
+
+Please find someone to cover it, or sign up on the schedule.

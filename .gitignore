@@ -1,0 +1,43 @@
+# Credentials - never commit these
+service-account.json
+*.pem
+*.key
+gmail_app_password
+twilio_auth_token
+
+# Build output
+/obj/
+/bin/
+/alire/
+/config/
+Debug/
+emailer
+test_emailer
+
+# Runtime state and logs
+list.txt
+*.log
+sent.log
+
+# Test harness - kept on the Mac, not in the repository
+test/
+
+# Editor and OS clutter
+.DS_Store
+**/.DS_Store
+slickedit/
+*.vpwhistuxml
+*.vtg
+*.vpj
+*.vpw
+
+# Templates naming volunteers' phone numbers - kept on the Mac only.
+# The README describes the template format.
+camera_message.txt
+camera_text.txt
+inhouse_message.txt
+inhouse_sound_message.txt
+inhouse_sound_text.txt
+streaming_message.txt
+streaming_sound_message.txt
+streaming_sound_text.txt
