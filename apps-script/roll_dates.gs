@@ -3,10 +3,10 @@
  * month past, its column is deleted and a new date is added at the far end,
  * so each tab keeps the same number of dates.
  *
- * Safety interlock: the emailer program writes the date of its last email
- * into the status tab, one row per schedule tab. If that date is more than
- * STALE_DAYS old, this script leaves the tab alone -- otherwise a stopped
- * emailer would let the schedule roll away from under it. When the emailer
+ * Safety interlock: the emailer program writes the date it last checked each
+ * schedule tab into the status tab, one row per tab, every day it runs. If
+ * that date is more than STALE_DAYS old, this script leaves the tab alone --
+ * otherwise a stopped emailer would let the schedule roll away from under it. When the emailer
  * runs again and sends, the script rolls as many times as needed to catch up.
  *
  * Install: Extensions > Apps Script, paste this in, Save. Run "rollDates"
@@ -18,7 +18,7 @@ var SCHEDULE_TABS   = ['Camera', 'In House Sound', 'Streaming Sound'];
 var STATUS_TAB      = 'Emailer Status';
 var DATE_ROW        = 1;   // row holding the dates
 var FIRST_PERSON_ROW = 3;  // first row holding a person
-var FIRST_DATE_COL  = 5;   // column E (D holds Notification Preference)
+var FIRST_DATE_COL  = 6;   // column F (E holds Consent, D Notification Preference)
 var EMAIL_COL       = 2;   // column B, used to find the last person row
 var STALE_DAYS      = 7;   // stop rolling if no email for this long
 var AGE_MONTHS      = 1;   // roll a date away this long after it passed
@@ -123,7 +123,7 @@ function rollTab_(ss, tabName, preview, report) {
   }
   var stale = dayDifference_(today, sent);
   if (stale > STALE_DAYS) {
-    report.push(tabName + ': last email was ' + formatDate_(ss, sent) + ', '
+    report.push(tabName + ': last check was ' + formatDate_(ss, sent) + ', '
                 + stale + ' days ago - the emailer looks stopped, so not rolling');
     return;
   }
@@ -149,6 +149,10 @@ function rollTab_(ss, tabName, preview, report) {
       report.push(tabName + ': would drop ' + dropped + ' and add '
                   + formatDate_(ss, newDate));
     } else {
+      //  The dates after the oldest may be formulas counting from it. Fix
+      //  the next one as a plain date first, or deleting the oldest column
+      //  leaves it with nothing to count from.
+      sheet.getRange(DATE_ROW, FIRST_DATE_COL + 1).setValue(dates[1]);
       sheet.deleteColumn(FIRST_DATE_COL);
       var lastCol = FIRST_DATE_COL + dates.length - 2;  // after the deletion
       sheet.insertColumnAfter(lastCol);
