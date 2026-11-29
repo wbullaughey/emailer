@@ -71,7 +71,7 @@ for attempt in $(seq 1 24); do
 done
 
 exec bin/emailer \
-   "https://docs.google.com/spreadsheets/d/1kzXlT0D0vcUmebO8fct5eLfdjZAjTBWPFw_trtU0-pU/edit?gid=0#gid=0" \
+   "https://docs.google.com/spreadsheets/d/1eUWrcUAwlzMOYCDz0Loa6rLaMkmAbhTJMFunF7C2-h4/edit?usp=sharing" \
    A B F 3 wayne-bu@ucwc-pa.org \
    --tab="Camera:camera_message.txt:camera_text.txt" \
    --tab="In House Sound:inhouse_sound_message.txt:inhouse_sound_text.txt" \

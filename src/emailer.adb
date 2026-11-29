@@ -1341,6 +1341,8 @@ procedure Emailer is
    end Check_Schedule;
 
 begin
+   Log ("emailer process started");
+
    Parse_Command_Line;
 
    if not Dry_Run then
