@@ -14,6 +14,7 @@ with Ada.Calendar.Formatting;
 with Ada.Calendar.Time_Zones;
 with Ada.Characters.Handling;
 with Ada.Command_Line;
+with Ada.Containers.Indefinite_Ordered_Maps;
 with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Containers.Ordered_Sets;
 with Ada.Containers.Vectors;
@@ -22,6 +23,7 @@ with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
+with Build_Info;
 with Google_Sheets;
 with Gmail_Smtp;
 with Twilio_Sms;
@@ -59,6 +61,10 @@ procedure Emailer is
            & " (default: the tab in the URL)");
       Say ("  --tab=NAME:FILE    the same, with its own template file");
       Say ("  --phone-column=COL  column of phone numbers (default C)");
+      Say ("  --consent-column=COL column holding Yes once a volunteer has"
+           & " ticked the text consent box (default E)");
+      Say ("  --responses=URL    the form responses sheet; its Notification"
+           & " Preference and Consent are copied into the schedule");
       Say ("  --prefer-column=COL column saying Email, Text or Both"
            & " (default D)");
       Say ("  --twilio-sid=AC...  Twilio account, with TWILIO_AUTH_TOKEN set");
@@ -190,6 +196,9 @@ procedure Emailer is
    --  whatever the schedule's preference column says.
    Phone_Column   : Google_Sheets.Column_Number := 3;   --  C
    Prefer_Column  : Google_Sheets.Column_Number := 4;   --  D
+   Consent_Column : Google_Sheets.Column_Number := 5;   --  E
+   Responses_Url  : Unbounded_String;   --  the form's responses sheet
+   Signup_Url     : Unbounded_String;   --  the public form, given to people asked to redo it
    Twilio_Sid     : Unbounded_String;
    Twilio_Sender  : Unbounded_String;
    Twilio_Token   : Unbounded_String;
@@ -231,6 +240,15 @@ procedure Emailer is
             elsif Has_Prefix (A, "--phone-column=") then
                Phone_Column := Google_Sheets.To_Column_Number
                  (After_Prefix (A, "--phone-column="));
+            elsif Has_Prefix (A, "--consent-column=") then
+               Consent_Column := Google_Sheets.To_Column_Number
+                 (After_Prefix (A, "--consent-column="));
+            elsif Has_Prefix (A, "--signup-url=") then
+               Signup_Url :=
+                 To_Unbounded_String (After_Prefix (A, "--signup-url="));
+            elsif Has_Prefix (A, "--responses=") then
+               Responses_Url :=
+                 To_Unbounded_String (After_Prefix (A, "--responses="));
             elsif Has_Prefix (A, "--prefer-column=") then
                Prefer_Column := Google_Sheets.To_Column_Number
                  (After_Prefix (A, "--prefer-column="));
@@ -432,6 +450,7 @@ procedure Emailer is
       Address : Unbounded_String;
       Phone   : Unbounded_String;
       Prefers : Unbounded_String;
+      Consented : Boolean := False;   --  ticked the text consent box
       Row     : Positive;
       Date    : Schedule_Dates.Day_Number;
       Has_Date : Boolean := False;
@@ -444,20 +463,22 @@ procedure Emailer is
    --  What the preference column says for this person. An empty cell, or
    --  anything unrecognised, means email.
    function Wants (Who : Person; Channel : Channel_Kind) return Boolean is
-      Choice : constant String := Ada.Characters.Handling.To_Lower
+      Choice   : constant String := Ada.Characters.Handling.To_Lower
         (Trim (To_String (Who.Prefers)));
-      Texting : constant Boolean :=
+      Texting  : constant Boolean :=
         Twilio_Sid /= Null_Unbounded_String
           and then Twilio_Sender /= Null_Unbounded_String;
+      --  Texts go only to people who ticked the consent box, and only when
+      --  texting is set up. Anyone else who asked for texts gets the email.
+      May_Text : constant Boolean := Texting and then Who.Consented;
    begin
       if Choice = "none" or else Choice = "no" then
          return False;
       elsif Choice = "text" or else Choice = "sms" then
-         --  Fall back to email when texting is not set up, so a person who
-         --  asked for texts still hears about their date.
-         return (if Texting then Channel = By_Text else Channel = By_Email);
+         return (if May_Text then Channel = By_Text else Channel = By_Email);
       elsif Choice = "both" then
-         return Channel = By_Email or else Texting;
+         return Channel = By_Email
+           or else (Channel = By_Text and then May_Text);
       else
          return Channel = By_Email;
       end if;
@@ -544,12 +565,18 @@ procedure Emailer is
    end Send_Reminder;
 
 
-   --  Note in the status tab that mail went out for Tab today.
+   --  Note in the status tab that the program checked Tab today, and which
+   --  build is running. The note is rewritten after a rebuild, not only
+   --  once a day.
    procedure Record_Send (Book : Google_Sheets.Spreadsheet; Tab : String) is
       use Google_Sheets;
-      Status : constant Sheet := Open (Book, To_String (Status_Tab));
-      Data   : constant Grid := Read_All (Status, Formatted);
-      Row    : Natural := 0;
+      Status     : constant Sheet := Open (Book, To_String (Status_Tab));
+      Data       : constant Grid := Read_All (Status, Formatted);
+      Row        : Natural := 0;
+      Today_Text : constant String :=
+        Schedule_Dates.Iso_Image (Schedule_Dates.Today);
+      Note_Text  : constant String :=
+        "written by the emailer program, built " & Build_Info.Built_At;
    begin
       for R in 1 .. Data.Row_Count loop
          if Trim (Data.Cell (R, 1)) = Tab then
@@ -557,11 +584,18 @@ procedure Emailer is
             exit;
          end if;
       end loop;
+      --  Already recorded today by this build: nothing to write.
+      if Row /= 0 and then Trim (Data.Cell (Row, 2)) = Today_Text
+        and then Trim (Data.Cell (Row, 3)) = Note_Text
+      then
+         return;
+      end if;
       if Row = 0 then
          Row := Data.Row_Count + 1;
          Write (Status, Row, 1, Tab);
       end if;
-      Write (Status, Row, 2, Schedule_Dates.Iso_Image (Schedule_Dates.Today));
+      Write (Status, Row, 2, Today_Text);
+      Write (Status, Row, 3, Note_Text);
    exception
       when E : others =>
          Log (Tab & ": could not update the """ & To_String (Status_Tab)
@@ -710,6 +744,274 @@ procedure Emailer is
               & Exception_Message (E));
    end Send_Heartbeat;
 
+   --  One form answer. Answers are keyed by name, so only the last answer
+   --  for each name is kept.
+   type Answer is record
+      Email      : Unbounded_String;
+      Preference : Unbounded_String;
+      Consented  : Boolean := False;
+      Stamp      : Unbounded_String;
+   end record;
+
+   package Answer_Maps is new Ada.Containers.Indefinite_Ordered_Maps
+     (Key_Type => String, Element_Type => Answer);
+
+   Latest_Answers : Answer_Maps.Map;
+   Schedule_Emails : Text_Sets.Set;   --  emails on the schedule this cycle
+   Answers_Ready   : Boolean := False;  --  the form was read this cycle
+   Tabs_Read       : Natural := 0;      --  tabs whose emails were collected
+
+   --  Each volunteer's latest answer on the form's responses sheet sets the
+   --  schedule's Notification Preference and Consent for them. A later row
+   --  is a later answer, so it replaces an earlier one for the same email.
+   type Response is record
+      Preference : Unbounded_String;
+      Consented  : Boolean := False;
+   end record;
+
+   package Response_Maps is new Ada.Containers.Indefinite_Ordered_Maps
+     (Key_Type => String, Element_Type => Response);
+
+   --  Writes only when the schedule has a Consent heading in row 2 of the
+   --  consent column, so a schedule whose column has not been inserted yet
+   --  is never overwritten (that would write over the first date).
+   procedure Sync_From_Responses
+     (Book     : Google_Sheets.Spreadsheet;
+      Schedule : Google_Sheets.Sheet)
+   is
+      use Google_Sheets;
+      Responses : Response_Maps.Map;
+      Changes   : Natural := 0;
+   begin
+      if Responses_Url = Null_Unbounded_String then
+         return;
+      end if;
+      declare
+         Form_Book : constant Google_Sheets.Spreadsheet :=
+           Google_Sheets.Open (To_String (Responses_Url));
+         Form      : constant Google_Sheets.Sheet :=
+           Google_Sheets.Open (Form_Book, Google_Sheets.Url_Tab_Name (Form_Book));
+         Answers   : constant Grid := Read_All (Form, Formatted);
+         Sched     : constant Grid := Read_All (Schedule, Formatted);
+         Email_At, Name_At, Pref_At, Consent_At, Stamp_At : Natural := 0;
+      begin
+         --  Every email on this tab, for the form-mismatch check.
+         for Row in 3 .. Sched.Row_Count loop
+            declare
+               Address : constant String :=
+                 Ada.Characters.Handling.To_Lower (Trim (Sched.Cell (Row, Email_Column)));
+            begin
+               if Looks_Like_Address (Address) then
+                  Schedule_Emails.Include (Address);
+               end if;
+            end;
+         end loop;
+         Tabs_Read := Tabs_Read + 1;
+
+         for C in 1 .. Answers.Column_Count (1) loop
+            declare
+               Heading : constant String :=
+                 Ada.Characters.Handling.To_Lower (Trim (Answers.Cell (1, C)));
+            begin
+               if Email_At = 0 and then Ada.Strings.Fixed.Index (Heading, "email") > 0 then
+                  Email_At := C;
+               elsif Name_At = 0 and then Heading = "name" then
+                  Name_At := C;
+               elsif Pref_At = 0
+                 and then Ada.Strings.Fixed.Index (Heading, "notification") > 0
+               then
+                  Pref_At := C;
+               elsif Consent_At = 0
+                 and then Ada.Strings.Fixed.Index (Heading, "consent") > 0
+               then
+                  Consent_At := C;
+               elsif Stamp_At = 0 and then Ada.Strings.Fixed.Index (Heading, "timestamp") > 0 then
+                  Stamp_At := C;
+               end if;
+            end;
+         end loop;
+
+         if Name_At = 0 or else Email_At = 0 or else Pref_At = 0 or else Consent_At = 0 then
+            Note_Problem ("the responses sheet needs Name, Email, Notification"
+                          & " Preference and Consent headings");
+            return;
+         end if;
+
+         --  Only the last answer for each name counts: a volunteer who fills
+         --  in the form again replaces their earlier answer.
+         Latest_Answers.Clear;
+         for R in 2 .. Answers.Row_Count loop
+            declare
+               Who     : constant String :=
+                 Ada.Characters.Handling.To_Lower (Trim (Answers.Cell (R, Name_At)));
+               Address : constant String :=
+                 Ada.Characters.Handling.To_Lower (Trim (Answers.Cell (R, Email_At)));
+            begin
+               if Who /= "" and then Looks_Like_Address (Address) then
+                  Latest_Answers.Include
+                    (Who,
+                     Answer'(Email      => To_Unbounded_String (Address),
+                             Preference => To_Unbounded_String
+                                             (Trim (Answers.Cell (R, Pref_At))),
+                             Consented  => Trim (Answers.Cell (R, Consent_At)) /= "",
+                             Stamp      => To_Unbounded_String
+                                             ((if Stamp_At = 0 then Natural'Image (R)
+                                               else Trim (Answers.Cell (R, Stamp_At))))));
+               end if;
+            end;
+         end loop;
+
+         for Latest of Latest_Answers loop
+            Responses.Include
+              (To_String (Latest.Email),
+               Response'(Preference => Latest.Preference,
+                         Consented  => Latest.Consented));
+         end loop;
+         Answers_Ready := True;
+
+         if Ada.Characters.Handling.To_Lower
+              (Trim (Sched.Cell (2, Consent_Column))) /= "consent"
+         then
+            if not Warned.Contains ("consent-heading") then
+               Warned.Include ("consent-heading");
+               Log ("not syncing from the form yet: type Consent in row 2,"
+                    & " column " & Column_Letters (Consent_Column)
+                    & " of the schedule");
+            end if;
+            return;
+         end if;
+
+         for Row in 3 .. Sched.Row_Count loop
+            declare
+               Address : constant String :=
+                 Ada.Characters.Handling.To_Lower
+                   (Trim (Sched.Cell (Row, Email_Column)));
+               Ticked  : constant String :=
+                 Ada.Characters.Handling.To_Lower
+                   (Trim (Sched.Cell (Row, Consent_Column)));
+            begin
+               --  Consent comes only from the form. A box ticked straight in
+               --  the schedule, by someone with no form answer, is cleared.
+               if Looks_Like_Address (Address)
+                 and then not Responses.Contains (Address)
+                 and then (Ticked = "true" or else Ticked = "yes")
+               then
+                  Changes := Changes + 1;
+                  if Dry_Run then
+                     Log ("would clear consent in row" & Positive'Image (Row)
+                          & ": no form answer for it");
+                  else
+                     Write (Schedule, Row, Consent_Column, "FALSE");
+                  end if;
+               end if;
+
+               if Responses.Contains (Address) then
+                  declare
+                     Answer     : constant Response := Responses (Address);
+                     Want_Yes   : constant String :=
+                       (if Answer.Consented then "TRUE" else "FALSE");
+                     Want_Pref  : constant String := To_String (Answer.Preference);
+                  begin
+                     if Trim (Sched.Cell (Row, Consent_Column)) /= Want_Yes then
+                        Changes := Changes + 1;
+                        if Dry_Run then
+                           Log ("would set consent to " & Want_Yes
+                                & " in row" & Positive'Image (Row));
+                        else
+                           Write (Schedule, Row, Consent_Column, Want_Yes);
+                        end if;
+                     end if;
+                     if Want_Pref /= ""
+                       and then Ada.Characters.Handling.To_Lower
+                                  (Trim (Sched.Cell (Row, Prefer_Column)))
+                                /= Ada.Characters.Handling.To_Lower (Want_Pref)
+                     then
+                        Changes := Changes + 1;
+                        if Dry_Run then
+                           Log ("would set preference to " & Want_Pref
+                                & " in row" & Positive'Image (Row));
+                        else
+                           Write (Schedule, Row, Prefer_Column, Want_Pref);
+                        end if;
+                     end if;
+                  end;
+               end if;
+            end;
+         end loop;
+
+         if Changes > 0 then
+            Log ((if Dry_Run then "would update " else "updated ")
+                 & Natural'Image (Changes)
+                 & " cell(s) from the form responses");
+         end if;
+      end;
+   exception
+      when E : others =>
+         Log ("could not sync from the form responses: "
+              & Exception_Message (E));
+         Note_Problem ("could not sync from the form responses: "
+                       & Exception_Message (E));
+   end Sync_From_Responses;
+
+   --  Someone whose latest form answer uses an email address that is not on
+   --  the schedule is asked to fill in the form again. One message per
+   --  address per day, so a stuck entry does not send one every cycle.
+   procedure Notify_Form_Mismatches (Book : Google_Sheets.Spreadsheet) is
+      Today : constant String :=
+        Schedule_Dates.Iso_Image (Schedule_Dates.Today);
+      Link  : constant String :=
+        (if Signup_Url = Null_Unbounded_String then ""
+         else " " & To_String (Signup_Url));
+   begin
+      --  Only when every tab was read this cycle. A tab whose read failed
+      --  has its volunteers missing from Schedule_Emails, and would be
+      --  reported as not on the schedule.
+      if not Answers_Ready or else Schedule_Emails.Is_Empty
+        or else Tabs_Read /= Natural (Tabs.Length)
+      then
+         return;
+      end if;
+      for Latest of Latest_Answers loop
+         declare
+            Address : constant String := To_String (Latest.Email);
+            Key     : constant String :=
+              Google_Sheets.Spreadsheet_Id (Book) & "|mismatch|" & Address
+              & "|" & Today;
+         begin
+            if not Schedule_Emails.Contains (Address)
+              and then not Sent.Contains (Key)
+            then
+               if Dry_Run then
+                  Log ("would ask " & Address & " to fill in the form again");
+               else
+                  Gmail_Smtp.Send
+                    (From_Address => To_String (Return_Address),
+                     App_Password => To_String (App_Password),
+                     To_Name      => "",
+                     To_Address   => Address,
+                     Subject      => "Please fill in the volunteer form again",
+                     Body_Text    =>
+                       "Thank you for filling in the volunteer sign-up form for the"
+                       & " Unitarian Congregation of West Chester. The email address"
+                       & " you gave is not on the volunteer schedule, so we could not"
+                       & " match your answers to your place on it." & ASCII.LF
+                       & ASCII.LF
+                       & "Please fill in the form again, using the email address the"
+                       & " volunteer coordinator has for you on the schedule." & Link
+                       & ASCII.LF & ASCII.LF
+                       & "If you are not sure which address is on the schedule, reply"
+                       & " to this email." & ASCII.LF);
+                  Sent.Add (Key);
+                  Log ("asked " & Address & " to fill in the form again");
+               end if;
+            end if;
+         exception
+            when E : Gmail_Smtp.Send_Error =>
+               Log ("could not email " & Address & ": " & Exception_Message (E));
+         end;
+      end loop;
+   end Notify_Form_Mismatches;
+
    procedure Check_Schedule (Book     : Google_Sheets.Spreadsheet;
                              Schedule : Google_Sheets.Sheet;
                              Messages : Message_Set)
@@ -760,6 +1062,13 @@ procedure Emailer is
                      Trim (Data.Cell (Row, Phone_Column)),
                      Trim (Data.Cell (Row, Prefer_Column)), Row);
                begin
+                  if Ada.Characters.Handling.To_Lower
+                       (Trim (Data.Cell (Row, Consent_Column))) = "true"
+                    or else Ada.Characters.Handling.To_Lower
+                       (Trim (Data.Cell (Row, Consent_Column))) = "yes"
+                  then
+                     People (Who).Consented := True;
+                  end if;
                   for Column in Date_Column .. Data.Column_Count (Row) loop
                      declare
                         Cell_Text : constant String :=
@@ -995,9 +1304,10 @@ procedure Emailer is
               & "," & Natural'Image (Failed) & " failed");
       end if;
       Summarized.Include (Tab);
-      if Sent_Count > 0 and then not Dry_Run
-        and then Status_Tab /= Null_Unbounded_String
-      then
+      --  The status tab records that the program checked this tab today,
+      --  whether or not anything needed sending, so the rolling script can
+      --  tell a running program from a stopped one.
+      if not Dry_Run and then Status_Tab /= Null_Unbounded_String then
          Record_Send (Book, Tab);
       end if;
       if Failed > 0 and then Once then
@@ -1058,6 +1368,9 @@ begin
 
       Cycles :
       loop
+         Schedule_Emails.Clear;
+         Answers_Ready := False;
+         Tabs_Read := 0;
          for Setting of Tabs loop
             declare
                Wanted : constant String := To_String (Setting.Name);
@@ -1069,6 +1382,7 @@ begin
                        (if Wanted = "" then Google_Sheets.Url_Tab_Name (Book)
                         else Wanted));
                begin
+                  Sync_From_Responses (Book, Schedule);
                   Check_Schedule (Book, Schedule, Setting.Template);
                end;
             exception
@@ -1083,6 +1397,7 @@ begin
                   end if;
             end;
          end loop;
+         Notify_Form_Mismatches (Book);
          Settle_Problems;
          Send_Start_Notice;
          Report_Problems (Book);

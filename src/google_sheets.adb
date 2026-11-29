@@ -164,14 +164,9 @@ package body Google_Sheets is
 
    function Access_Token (State : Session_Access) return String is
       use Json_Lite;
-   begin
-      if Length (State.Token) > 0
-        and then Ada.Calendar.Clock < State.Token_Expires
-      then
-         return To_String (State.Token);
-      end if;
 
-      declare
+      --  Signs a fresh JWT and posts it to the token endpoint.
+      function Exchange return Http_Response is
          Now      : constant Long_Long_Integer := Unix_Seconds;
          Header   : constant String :=
            Base64_Codec.Encode_Url ("{""alg"":""RS256"",""typ"":""JWT""}");
@@ -185,20 +180,37 @@ package body Google_Sheets is
          Jwt      : constant String := Unsigned & "."
            & Base64_Codec.Encode_Url
                (Sign_Rs256 (Unsigned, To_String (State.Private_Key)));
-         Reply    : constant Http_Response := Curl_Http
+      begin
+         return Curl_Http
            ("url = " & Config_Quote (To_String (State.Token_Uri)) & LF
             & "data-raw = " & Config_Quote
                 ("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type"
                  & "%3Ajwt-bearer&assertion=" & Jwt) & LF);
-         Content  : constant String := To_String (Reply.Content);
+      end Exchange;
+   begin
+      if Length (State.Token) > 0
+        and then Ada.Calendar.Clock < State.Token_Expires
+      then
+         return To_String (State.Token);
+      end if;
+
+      declare
+         Reply : Http_Response := Exchange;
       begin
+         if Reply.Status /= 200 then
+            --  Google has rejected a signature that looked right, and
+            --  this has happened now and then. Try once more with a new
+            --  timestamp, after a pause so the JWT differs.
+            delay 2.0;
+            Reply := Exchange;
+         end if;
          if Reply.Status /= 200 then
             raise Sheets_Error with
               "Google sign-in failed (HTTP" & Natural'Image (Reply.Status)
-              & "): " & Error_Text (Content);
+              & "): " & Error_Text (To_String (Reply.Content));
          end if;
          declare
-            Doc     : constant Document := Parse (Content);
+            Doc     : constant Document := Parse (To_String (Reply.Content));
             Seconds : constant Integer :=
               Integer'Value (Doc.Member_Text (Doc.Root, "expires_in", "3600"));
          begin

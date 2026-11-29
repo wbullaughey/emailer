@@ -7,6 +7,7 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Base64_Codec;
+with Build_Info;
 with External_Tools;
 with Gmail_Smtp;
 with Google_Sheets;
@@ -266,6 +267,11 @@ begin
 
    Check (Ada.Directories.Exists (Dir), "private directory");
    External_Tools.Remove_Directory (Dir);
+
+   --  build.sh writes the build time as "YYYY-MM-DD HH:MM zone".
+   Check (Ada.Strings.Fixed.Index (Build_Info.Built_At, "-") = 5
+          and then Ada.Strings.Fixed.Index (Build_Info.Built_At, ":") > 0,
+          "build time looks like a date");
 
    if Failures = 0 then
       Ada.Text_IO.Put_Line ("all tests passed");

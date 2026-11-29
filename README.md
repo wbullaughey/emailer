@@ -66,6 +66,19 @@ Placeholders: `{name}`, `{email}`, `{date}` (Sunday, September 20, 2026),
 `{when}` (today / tomorrow / in 3 days), `{days}`, `{tab}` (the tab name,
 so one template can serve several tabs).
 
+## Form answers
+
+Only the last form answer for each name is used. If that answer's email address
+is not on the schedule, the emailer emails that address and asks the person to
+fill in the form again, with the email address the coordinator has for them.
+The schedule is left alone until a matching answer arrives.
+
+## Consent for texts
+
+Texts go only to volunteers whose latest form answer ticks the text consent
+box and whose preference is Text or Both. A Text or Both volunteer without
+consent is emailed instead. Email-only volunteers are never texted.
+
 ## Options
 
 | option | |
@@ -73,7 +86,7 @@ so one template can serve several tabs).
 | `--tab=NAME` | a tab to watch; repeat it for several tabs. Without it, the tab named by the URL is used |
 | `--tab=NAME:FILE` | the same, but that tab uses its own template file |
 | `--unassigned=FILE` | template for telling the first person listed on a tab that nobody is scheduled for its next date. Sent at the same lead time as reminders, once per tab per date. Without this option, no such message is sent |
-| `--status-tab=NAME` | tab holding one row per schedule tab: its name in column A, the date of the last email sent for it in column B. Written only when mail actually goes out. The Apps Script that rolls the dates reads it |
+| `--status-tab=NAME` | tab holding one row per schedule tab: its name in column A, the date the program last checked it in column B, written once each day it runs, and in column C a note with the build that is running (rewritten after each rebuild). The Apps Script that rolls the dates reads column B |
 | `--unassigned-early=DAYS:FILE` | an earlier warning about the same empty date, DAYS ahead, sent to **everyone** on the tab so anyone can take it. It only goes out while the date is further off than DAYS_BEFORE, so it never lands on the same day as the `--unassigned` message |
 | `--phone-column=COL` | column of phone numbers (default C) |
 | `--prefer-column=COL` | column saying Email, Text, Both or None (default D). An empty or unrecognised cell means email |
@@ -82,6 +95,9 @@ so one template can serve several tabs).
 | `--alert=ADDRESS` | email this address about failures — sends that fail, tabs that cannot be read, status-tab writes that fail. A problem is held for one cycle first, so anything that clears itself ten minutes later is never mentioned. At most one message a day, listing everything since the last one. The day is recorded in the sent log, so a restart cannot repeat it |
 | `--heartbeat=DAYS` | every DAYS days, email the alert address to say the program is still running, with what it is watching. Needs `--alert`. Silence then means something is wrong, not merely that nothing failed |
 | `--notify-start` | email the alert address every time the program starts, including after a reboot or power cut |
+| `--responses=URL` | the form's responses sheet. Each cycle the latest answer per email address sets that volunteer's Notification Preference and Consent in the schedule. Needs Email, Notification Preference and Consent headings in it |
+| `--signup-url=URL` | the public sign-up form, named in the message sent to someone whose form answer uses an email address that is not on the schedule. That message asks them to fill in the form again, once per address per day |
+| `--consent-column=COL` | column holding Yes once a volunteer has ticked the text consent box (default E). Row 2 must say Consent, or the sync is skipped |
 | `--dry-run` | for each person, show the email for their next date as it will read on the day it's sent (subject and body), even if that day is weeks away; send and record nothing |
 | `--once` | check once and exit (non-zero on any failure) |
 | `--interval=MIN` | minutes between checks (default 10) |
@@ -187,6 +203,10 @@ account key are created on first run.
 ```
 
 Requires `curl` and `openssl` on PATH (macOS has both).
+
+`build.sh` writes `src/build_info.ads` and `src/build_info.adb` with the
+build time, which `Build_Info.Built_At` returns. They are generated and
+gitignored, so build with `./build.sh` rather than `alr build` alone.
 
 ## Source
 
