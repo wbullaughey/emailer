@@ -19,7 +19,8 @@ with Twilio_Sms;
 
 procedure Test_Emailer is
 
-   type Texts is array (Positive range <>) of Ada.Strings.Unbounded.Unbounded_String;
+   type Texts is
+     array (Positive range <>) of Ada.Strings.Unbounded.Unbounded_String;
 
    Failures : Natural := 0;
 
@@ -72,7 +73,8 @@ begin
       Check (Doc.Length (Doc.Element (Values, 2)) = 0, "json empty array");
       Check_Equal (Doc.Text (Doc.Element (Doc.Element (Values, 3), 1)),
                    "caf" & Character'Val (16#C3#) & Character'Val (16#A9#)
-                   & " ""q"" " & Character'Val (16#F0#) & Character'Val (16#9F#)
+                   & " ""q"" "
+                   & Character'Val (16#F0#) & Character'Val (16#9F#)
                    & Character'Val (16#98#) & Character'Val (16#80#),
                    "json escapes");
       Check_Equal (Doc.Member_Text (Doc.Member (Doc.Root, "nested"), "x"),
@@ -111,9 +113,13 @@ begin
       Ada.Strings.Unbounded.To_Unbounded_String ("A1"))
    loop
       begin
-         Check (Google_Sheets.To_Column_Number
-                  (Ada.Strings.Unbounded.To_String (Bad)) = 0,
-                "bad column rejected");
+         declare
+            Col : constant Google_Sheets.Column_Number :=
+              Google_Sheets.To_Column_Number
+                (Ada.Strings.Unbounded.To_String (Bad));
+         begin
+            Check (False, "bad column rejected (got" & Col'Image & ")");
+         end;
       exception
          when Google_Sheets.Sheets_Error => null;
       end;
@@ -171,16 +177,18 @@ begin
       Path : constant String := Dir & "/template.txt";
       T    : Reminder_Text.Template;
    begin
-      Check_Equal (Reminder_Text.Fill ("{name} {email} {date} {when} {days} {x}",
-                                       "Ann", "a@b.c", "Monday", 3),
-                   "Ann a@b.c Monday in 3 days 3 {x}", "fill");
+      Check_Equal
+        (Reminder_Text.Fill ("{name} {email} {date} {when} {days} {x}",
+                             "Ann", "a@b.c", "Monday", 3),
+         "Ann a@b.c Monday in 3 days 3 {x}", "fill");
       Check_Equal (Reminder_Text.Fill ("{when}", "", "", "", 1), "tomorrow",
                    "fill tomorrow");
       External_Tools.Write_File
         (Path, "Subject: Ushering on {date}" & ASCII.LF & ASCII.LF
                & "Hi {name}" & ASCII.LF);
       T := Reminder_Text.Load (Path);
-      Check_Equal (To_String (T.Subject), "Ushering on {date}", "template subject");
+      Check_Equal (To_String (T.Subject), "Ushering on {date}",
+                   "template subject");
       Check_Equal (To_String (T.Body_Text), "Hi {name}" & ASCII.LF,
                    "template body");
    end;
@@ -207,13 +215,18 @@ begin
    end;
 
    --  Phone numbers for Twilio
-   Check_Equal (Twilio_Sms.To_E164 ("484-678-7757"), "+14846787757", "phone dashes");
-   Check_Equal (Twilio_Sms.To_E164 ("203 984-3499"), "+12039843499", "phone spaces");
-   Check_Equal (Twilio_Sms.To_E164 (Character'Val (16#E2#) & Character'Val (16#80#)
-                                    & Character'Val (16#AD#) & "(302) 540-2696"),
-                "+13025402696", "phone with stray marks");
-   Check_Equal (Twilio_Sms.To_E164 ("1 (610) 563-8800"), "+16105638800", "phone with 1");
-   Check_Equal (Twilio_Sms.To_E164 ("+44 20 7946 0958"), "+442079460958", "phone abroad");
+   Check_Equal (Twilio_Sms.To_E164 ("484-678-7757"), "+14846787757",
+                "phone dashes");
+   Check_Equal (Twilio_Sms.To_E164 ("203 984-3499"), "+12039843499",
+                "phone spaces");
+   Check_Equal
+     (Twilio_Sms.To_E164 (Character'Val (16#E2#) & Character'Val (16#80#)
+                          & Character'Val (16#AD#) & "(302) 540-2696"),
+      "+13025402696", "phone with stray marks");
+   Check_Equal (Twilio_Sms.To_E164 ("1 (610) 563-8800"), "+16105638800",
+                "phone with 1");
+   Check_Equal (Twilio_Sms.To_E164 ("+44 20 7946 0958"), "+442079460958",
+                "phone abroad");
    Check_Equal (Twilio_Sms.To_E164 (""), "", "phone empty");
    Check_Equal (Twilio_Sms.To_E164 ("ask Wayne"), "", "phone not a number");
    Check_Equal (Twilio_Sms.To_E164 ("555-1234"), "", "phone too short");
@@ -233,16 +246,19 @@ begin
               & " ""x@y.iam.gserviceaccount.com"", ""private_key"": ""k""}");
       declare
          Book : constant Google_Sheets.Spreadsheet := Google_Sheets.Open
-           ("https://docs.google.com/spreadsheets/d/1AbC-d_E/edit?gid=42#gid=42",
+           ("https://docs.google.com/spreadsheets/d/1AbC-d_E/edit"
+            & "?gid=42#gid=42",
             Key);
       begin
-         Check_Equal (Google_Sheets.Spreadsheet_Id (Book), "1AbC-d_E", "url id");
+         Check_Equal (Google_Sheets.Spreadsheet_Id (Book), "1AbC-d_E",
+                      "url id");
       end;
       declare
          Book : constant Google_Sheets.Spreadsheet :=
            Google_Sheets.Open ("1AbC-d_E", Key);
       begin
-         Check_Equal (Google_Sheets.Spreadsheet_Id (Book), "1AbC-d_E", "bare id");
+         Check_Equal (Google_Sheets.Spreadsheet_Id (Book), "1AbC-d_E",
+                      "bare id");
       end;
    end;
 
@@ -261,7 +277,8 @@ begin
          L : Sent_Log.Log;
       begin
          L.Open (Path);
-         Check (L.Contains ("k1") and then not L.Contains ("k2"), "log reload");
+         Check (L.Contains ("k1") and then not L.Contains ("k2"),
+                "log reload");
       end;
    end;
 

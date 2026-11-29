@@ -52,7 +52,8 @@ procedure Emailer is
       Say ("  URL                the Google Sheet (its gid= picks the tab)");
       Say ("  NAME_COLUMN        column of recipient names, e.g. A or 1");
       Say ("  EMAIL_COLUMN       column of email addresses");
-      Say ("  FIRST_DATE_COLUMN  first column of dates; later columns count too");
+      Say ("  FIRST_DATE_COLUMN  first column of dates; later columns"
+           & " count too");
       Say ("  DAYS_BEFORE        days before each date to send the email");
       Say ("  RETURN_ADDRESS     Gmail address the email is sent from");
       Say ("  TEMPLATE_FILE      optional subject and body template");
@@ -90,7 +91,8 @@ procedure Emailer is
       Say ("");
       Say ("environment:");
       Say ("  GOOGLE_APPLICATION_CREDENTIALS  service account JSON key file");
-      Say ("  GMAIL_APP_PASSWORD              app password for RETURN_ADDRESS");
+      Say ("  GMAIL_APP_PASSWORD              app password for"
+           & " RETURN_ADDRESS");
    end Usage;
 
    procedure Log (Message : String) is
@@ -148,7 +150,8 @@ procedure Emailer is
       if Colon = 0 then
          return (Email_Text => Reminder_Text.Load (Spec), others => <>);
       end if;
-      return (Email_Text => Reminder_Text.Load (Spec (Spec'First .. Colon - 1)),
+      return (Email_Text =>
+                Reminder_Text.Load (Spec (Spec'First .. Colon - 1)),
               Text_Text  => Reminder_Text.Load (Spec (Colon + 1 .. Spec'Last)),
               Has_Text   => True);
    end Load_Messages;
@@ -198,7 +201,8 @@ procedure Emailer is
    Prefer_Column  : Google_Sheets.Column_Number := 4;   --  D
    Consent_Column : Google_Sheets.Column_Number := 5;   --  E
    Responses_Url  : Unbounded_String;   --  the form's responses sheet
-   Signup_Url     : Unbounded_String;   --  the public form, given to people asked to redo it
+   Signup_Url     : Unbounded_String;
+   --  the public form, given to people asked to redo it
    Twilio_Sid     : Unbounded_String;
    Twilio_Sender  : Unbounded_String;
    Twilio_Token   : Unbounded_String;
@@ -229,14 +233,16 @@ procedure Emailer is
             elsif Has_Prefix (A, "--interval=") then
                begin
                   Interval :=
-                    60.0 * Duration (Positive'Value (After_Prefix (A, "--interval=")));
+                    60.0 * Duration
+                      (Positive'Value (After_Prefix (A, "--interval=")));
                exception
                   when Constraint_Error =>
                      raise Usage_Error with
                        "--interval needs a whole number of minutes";
                end;
             elsif Has_Prefix (A, "--tab=") then
-               Tab_Specs.Append (To_Unbounded_String (After_Prefix (A, "--tab=")));
+               Tab_Specs.Append
+                 (To_Unbounded_String (After_Prefix (A, "--tab=")));
             elsif Has_Prefix (A, "--phone-column=") then
                Phone_Column := Google_Sheets.To_Column_Number
                  (After_Prefix (A, "--phone-column="));
@@ -289,7 +295,8 @@ procedure Emailer is
                begin
                   if Colon = 0 then
                      raise Usage_Error with
-                       "--unassigned-early needs DAYS:FILE, as in 10:notice.txt";
+                       "--unassigned-early needs DAYS:FILE, "
+                       & "as in 10:notice.txt";
                   end if;
                   begin
                      Early_Days :=
@@ -564,7 +571,6 @@ procedure Emailer is
       end if;
    end Send_Reminder;
 
-
    --  Note in the status tab that the program checked Tab today, and which
    --  build is running. The note is rewritten after a rebuild, not only
    --  once a day.
@@ -775,10 +781,7 @@ procedure Emailer is
    --  Writes only when the schedule has a Consent heading in row 2 of the
    --  consent column, so a schedule whose column has not been inserted yet
    --  is never overwritten (that would write over the first date).
-   procedure Sync_From_Responses
-     (Book     : Google_Sheets.Spreadsheet;
-      Schedule : Google_Sheets.Sheet)
-   is
+   procedure Sync_From_Responses (Schedule : Google_Sheets.Sheet) is
       use Google_Sheets;
       Responses : Response_Maps.Map;
       Changes   : Natural := 0;
@@ -790,7 +793,8 @@ procedure Emailer is
          Form_Book : constant Google_Sheets.Spreadsheet :=
            Google_Sheets.Open (To_String (Responses_Url));
          Form      : constant Google_Sheets.Sheet :=
-           Google_Sheets.Open (Form_Book, Google_Sheets.Url_Tab_Name (Form_Book));
+           Google_Sheets.Open
+             (Form_Book, Google_Sheets.Url_Tab_Name (Form_Book));
          Answers   : constant Grid := Read_All (Form, Formatted);
          Sched     : constant Grid := Read_All (Schedule, Formatted);
          Email_At, Name_At, Pref_At, Consent_At, Stamp_At : Natural := 0;
@@ -799,7 +803,8 @@ procedure Emailer is
          for Row in 3 .. Sched.Row_Count loop
             declare
                Address : constant String :=
-                 Ada.Characters.Handling.To_Lower (Trim (Sched.Cell (Row, Email_Column)));
+                 Ada.Characters.Handling.To_Lower
+                   (Trim (Sched.Cell (Row, Email_Column)));
             begin
                if Looks_Like_Address (Address) then
                   Schedule_Emails.Include (Address);
@@ -813,7 +818,9 @@ procedure Emailer is
                Heading : constant String :=
                  Ada.Characters.Handling.To_Lower (Trim (Answers.Cell (1, C)));
             begin
-               if Email_At = 0 and then Ada.Strings.Fixed.Index (Heading, "email") > 0 then
+               if Email_At = 0
+                 and then Ada.Strings.Fixed.Index (Heading, "email") > 0
+               then
                   Email_At := C;
                elsif Name_At = 0 and then Heading = "name" then
                   Name_At := C;
@@ -825,13 +832,17 @@ procedure Emailer is
                  and then Ada.Strings.Fixed.Index (Heading, "consent") > 0
                then
                   Consent_At := C;
-               elsif Stamp_At = 0 and then Ada.Strings.Fixed.Index (Heading, "timestamp") > 0 then
+               elsif Stamp_At = 0
+                 and then Ada.Strings.Fixed.Index (Heading, "timestamp") > 0
+               then
                   Stamp_At := C;
                end if;
             end;
          end loop;
 
-         if Name_At = 0 or else Email_At = 0 or else Pref_At = 0 or else Consent_At = 0 then
+         if Name_At = 0 or else Email_At = 0 or else Pref_At = 0
+           or else Consent_At = 0
+         then
             Note_Problem ("the responses sheet needs Name, Email, Notification"
                           & " Preference and Consent headings");
             return;
@@ -843,20 +854,26 @@ procedure Emailer is
          for R in 2 .. Answers.Row_Count loop
             declare
                Who     : constant String :=
-                 Ada.Characters.Handling.To_Lower (Trim (Answers.Cell (R, Name_At)));
+                 Ada.Characters.Handling.To_Lower
+                   (Trim (Answers.Cell (R, Name_At)));
                Address : constant String :=
-                 Ada.Characters.Handling.To_Lower (Trim (Answers.Cell (R, Email_At)));
+                 Ada.Characters.Handling.To_Lower
+                   (Trim (Answers.Cell (R, Email_At)));
             begin
                if Who /= "" and then Looks_Like_Address (Address) then
                   Latest_Answers.Include
                     (Who,
-                     Answer'(Email      => To_Unbounded_String (Address),
-                             Preference => To_Unbounded_String
-                                             (Trim (Answers.Cell (R, Pref_At))),
-                             Consented  => Trim (Answers.Cell (R, Consent_At)) /= "",
-                             Stamp      => To_Unbounded_String
-                                             ((if Stamp_At = 0 then Natural'Image (R)
-                                               else Trim (Answers.Cell (R, Stamp_At))))));
+                     Answer'
+                       (Email      => To_Unbounded_String (Address),
+                        Preference =>
+                          To_Unbounded_String
+                            (Trim (Answers.Cell (R, Pref_At))),
+                        Consented  =>
+                          Trim (Answers.Cell (R, Consent_At)) /= "",
+                        Stamp      =>
+                          To_Unbounded_String
+                            ((if Stamp_At = 0 then Natural'Image (R)
+                              else Trim (Answers.Cell (R, Stamp_At))))));
                end if;
             end;
          end loop;
@@ -910,9 +927,11 @@ procedure Emailer is
                      Answer     : constant Response := Responses (Address);
                      Want_Yes   : constant String :=
                        (if Answer.Consented then "TRUE" else "FALSE");
-                     Want_Pref  : constant String := To_String (Answer.Preference);
+                     Want_Pref  : constant String :=
+                       To_String (Answer.Preference);
                   begin
-                     if Trim (Sched.Cell (Row, Consent_Column)) /= Want_Yes then
+                     if Trim (Sched.Cell (Row, Consent_Column)) /= Want_Yes
+                     then
                         Changes := Changes + 1;
                         if Dry_Run then
                            Log ("would set consent to " & Want_Yes
@@ -991,23 +1010,26 @@ procedure Emailer is
                      To_Address   => Address,
                      Subject      => "Please fill in the volunteer form again",
                      Body_Text    =>
-                       "Thank you for filling in the volunteer sign-up form for the"
-                       & " Unitarian Congregation of West Chester. The email address"
-                       & " you gave is not on the volunteer schedule, so we could not"
-                       & " match your answers to your place on it." & ASCII.LF
+                       "Thank you for filling in the volunteer sign-up form"
+                       & " for the Unitarian Congregation of West Chester."
+                       & " The email address you gave is not on the"
+                       & " volunteer schedule, so we could not match your"
+                       & " answers to your place on it." & ASCII.LF
                        & ASCII.LF
-                       & "Please fill in the form again, using the email address the"
-                       & " volunteer coordinator has for you on the schedule." & Link
+                       & "Please fill in the form again, using the email"
+                       & " address the volunteer coordinator has for you"
+                       & " on the schedule." & Link
                        & ASCII.LF & ASCII.LF
-                       & "If you are not sure which address is on the schedule, reply"
-                       & " to this email." & ASCII.LF);
+                       & "If you are not sure which address is on the"
+                       & " schedule, reply to this email." & ASCII.LF);
                   Sent.Add (Key);
                   Log ("asked " & Address & " to fill in the form again");
                end if;
             end if;
          exception
             when E : Gmail_Smtp.Send_Error =>
-               Log ("could not email " & Address & ": " & Exception_Message (E));
+               Log ("could not email " & Address & ": "
+                    & Exception_Message (E));
          end;
       end loop;
    end Notify_Form_Mismatches;
@@ -1095,7 +1117,8 @@ procedure Emailer is
                            Valid := False;
                            for Above in reverse 1 .. Row - 1 loop
                               Schedule_Dates.Parse
-                                (Trim (Data.Cell (Above, Column)), Valid, Date);
+                                (Trim (Data.Cell (Above, Column)),
+                                 Valid, Date);
                               exit when Valid;
                            end loop;
                            if not Valid then
@@ -1134,7 +1157,8 @@ procedure Emailer is
       for P of People loop
          declare
             Send_Day : constant Schedule_Dates.Day_Number :=
-              (if Dry_Run then Schedule_Dates.Day_Number'Max (Today, P.Date - Lead)
+              (if Dry_Run
+               then Schedule_Dates.Day_Number'Max (Today, P.Date - Lead)
                else Today);
          begin
             if P.Has_Date and then P.Date - Send_Day <= Lead then
@@ -1240,7 +1264,8 @@ procedure Emailer is
                            Sent_Count := Sent_Count + 1;
                         end if;
                      exception
-                        when E : Gmail_Smtp.Send_Error | Twilio_Sms.Sms_Error =>
+                        when E : Gmail_Smtp.Send_Error
+                               | Twilio_Sms.Sms_Error =>
                            Failed := Failed + 1;
                            Log (Tab & ": could not reach " & Address & ": "
                                 & Exception_Message (E));
@@ -1382,7 +1407,7 @@ begin
                        (if Wanted = "" then Google_Sheets.Url_Tab_Name (Book)
                         else Wanted));
                begin
-                  Sync_From_Responses (Book, Schedule);
+                  Sync_From_Responses (Schedule);
                   Check_Schedule (Book, Schedule, Setting.Template);
                end;
             exception

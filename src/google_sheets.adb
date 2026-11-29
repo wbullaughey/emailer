@@ -15,8 +15,10 @@ package body Google_Sheets is
    use External_Tools;
 
    LF        : constant Character := ASCII.LF;
-   Api       : constant String := "https://sheets.googleapis.com/v4/spreadsheets/";
-   Api_Scope : constant String := "https://www.googleapis.com/auth/spreadsheets";
+   Api       : constant String :=
+     "https://sheets.googleapis.com/v4/spreadsheets/";
+   Api_Scope : constant String :=
+     "https://www.googleapis.com/auth/spreadsheets";
 
    package Tab_Vectors is
      new Ada.Containers.Vectors (Positive, Unbounded_String);
@@ -277,7 +279,8 @@ package body Google_Sheets is
          Doc : constant Document := Call_Api
            (State, "GET",
             Api & To_String (State.Id)
-            & "?fields=" & Percent_Encode ("sheets.properties(sheetId,title)"));
+            & "?fields="
+            & Percent_Encode ("sheets.properties(sheetId,title)"));
       begin
          State.Tab_Titles.Clear;
          State.Tab_Ids.Clear;
@@ -326,8 +329,9 @@ package body Google_Sheets is
    begin
       if Mark = 0 then
          if Text'Length = 0
-           or else not (for all C of Text =>
-                          C in 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_')
+           or else not
+             (for all C of Text =>
+                C in 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_')
          then
             raise Sheets_Error with
               "not a Google Sheets URL: """ & Url & """";
@@ -446,7 +450,8 @@ package body Google_Sheets is
    begin
       Load_Tabs (State);
       if not State.Tab_Titles.Contains (To_Unbounded_String (Tab)) then
-         raise Sheets_Error with "spreadsheet has no tab named """ & Tab & """";
+         raise Sheets_Error with
+           "spreadsheet has no tab named """ & Tab & """";
       end if;
       return Result : Sheet do
          State.References := State.References + 1;
@@ -524,7 +529,8 @@ package body Google_Sheets is
             if Doc.Length (Values) > 0
               and then Doc.Length (Doc.Element (Values, 1)) > 0
             then
-               return Cell_Text (Doc, Doc.Element (Doc.Element (Values, 1), 1));
+               return Cell_Text
+                 (Doc, Doc.Element (Doc.Element (Values, 1), 1));
             end if;
          end;
       end if;
