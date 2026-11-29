@@ -14,10 +14,18 @@ Debug/
 emailer
 test_emailer
 
+# Written by build.sh on every build
+src/build_info.ads
+src/build_info.adb
+
 # Runtime state and logs
 list.txt
 *.log
 sent.log
+
+# Local data artifacts - kept on the Mac only
+dump_responses
+2026-10-16 Signup Sheet.pdf
 
 # Test harness - kept on the Mac, not in the repository
 test/
