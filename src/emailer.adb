@@ -195,6 +195,10 @@ procedure Emailer is
    Notify_Start   : Boolean := False;
    Started        : constant Ada.Calendar.Time := Ada.Calendar.Clock;
 
+   --  When the last once-an-hour "still checking" line went to the log, so
+   --  the log shows progress without an entry on every 10-minute cycle.
+   Last_Hourly_Log : Ada.Calendar.Time := Started;
+
    --  Texting. Without --twilio-sid and --twilio-from nothing is texted,
    --  whatever the schedule's preference column says.
    Phone_Column   : Google_Sheets.Column_Number := 3;   --  C
@@ -695,6 +699,37 @@ procedure Emailer is
          Subject      => Subject,
          Body_Text    => Status_Body & Extra);
    end Send_Note;
+
+   --  Email the alert address when an exception is about to stop the
+   --  program, so a daemon that dies unattended does not go unnoticed. A
+   --  failure here only logs: it must not hide the error that is ending
+   --  the run. Needs the password, so a usage error before it is read is
+   --  silently skipped.
+   procedure Send_Crash_Notice (Reason : String) is
+   begin
+      if Alert_Address = Null_Unbounded_String
+        or else App_Password = Null_Unbounded_String
+        or else Dry_Run
+      then
+         return;
+      end if;
+      Gmail_Smtp.Send
+        (From_Address => To_String (Return_Address),
+         App_Password => To_String (App_Password),
+         To_Name      => "",
+         To_Address   => To_String (Alert_Address),
+         Subject      => "emailer stopped after an error",
+         Body_Text    =>
+           "The schedule emailer stopped because of an error:" & ASCII.LF
+           & ASCII.LF & "  " & Reason & ASCII.LF & ASCII.LF
+           & "It is no longer running and will send no reminders until it"
+           & " is restarted." & ASCII.LF
+           & "The full log is ~/.emailer/emailer.out on the Mac." & ASCII.LF);
+      Log ("sent a crash notice to " & To_String (Alert_Address));
+   exception
+      when E : others =>
+         Log ("could not send the crash notice: " & Exception_Message (E));
+   end Send_Crash_Notice;
 
    --  Sent once per run, as soon as the program is up. At boot the network
    --  is often not ready yet, so this is tried again each cycle until it
@@ -1424,6 +1459,19 @@ begin
                   end if;
             end;
          end loop;
+
+         --  Once an hour, note that the schedule is still being checked, so
+         --  a glance at the log shows it is alive between the daily notes.
+         declare
+            use type Ada.Calendar.Time;
+            Now : constant Ada.Calendar.Time := Ada.Calendar.Clock;
+         begin
+            if Now - Last_Hourly_Log >= 3600.0 then
+               Log ("still running; checked the schedule");
+               Last_Hourly_Log := Now;
+            end if;
+         end;
+
          Notify_Form_Mismatches (Book);
          Settle_Problems;
          Send_Start_Notice;
@@ -1446,5 +1494,13 @@ exception
    when E : Google_Sheets.Sheets_Error | Reminder_Text.Template_Error =>
       Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error,
                             "emailer: " & Exception_Message (E));
+      Send_Crash_Notice (Exception_Message (E));
+      Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+   when E : others =>
+      Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error,
+                            "emailer: " & Exception_Information (E));
+      Send_Crash_Notice
+        ((if Exception_Message (E) = "" then Exception_Name (E)
+          else Exception_Name (E) & ": " & Exception_Message (E)));
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
 end Emailer;
