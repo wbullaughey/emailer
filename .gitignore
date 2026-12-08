@@ -39,6 +39,9 @@ slickedit/
 *.vpj
 *.vpw
 
+# One-off --tell message, kept on the Mac only.
+tell.txt
+
 # Templates naming volunteers' phone numbers - kept on the Mac only.
 # The README describes the template format.
 camera_message.txt
