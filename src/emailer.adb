@@ -88,6 +88,8 @@ procedure Emailer is
            & " sent, send nothing");
       Say ("  --once             check the schedule once, then exit");
       Say ("  --interval=MIN     minutes between checks (default 10)");
+      Say ("  --fast=SECONDS     seconds between checks, instead of --interval"
+           & "; handy for testing");
       Say ("  --log=FILE         record of sent email"
            & " (default ~/.emailer/sent.log)");
       Say ("");
@@ -219,6 +221,8 @@ procedure Emailer is
    Dry_Run        : Boolean := False;
    Once           : Boolean := False;
    Interval       : Duration := 600.0;
+   Interval_Set   : Boolean := False;   --  --interval was given
+   Fast_Set       : Boolean := False;   --  --fast was given
    Log_Path       : Unbounded_String :=
      To_Unbounded_String (Sent_Log.Default_Path);
    App_Password   : Unbounded_String;
@@ -239,14 +243,33 @@ procedure Emailer is
             elsif A = "--once" then
                Once := True;
             elsif Has_Prefix (A, "--interval=") then
+               if Fast_Set then
+                  raise Usage_Error with
+                    "use either --interval or --fast, not both";
+               end if;
                begin
                   Interval :=
                     60.0 * Duration
                       (Positive'Value (After_Prefix (A, "--interval=")));
+                  Interval_Set := True;
                exception
                   when Constraint_Error =>
                      raise Usage_Error with
                        "--interval needs a whole number of minutes";
+               end;
+            elsif Has_Prefix (A, "--fast=") then
+               if Interval_Set then
+                  raise Usage_Error with
+                    "use either --interval or --fast, not both";
+               end if;
+               begin
+                  Interval :=
+                    Duration (Positive'Value (After_Prefix (A, "--fast=")));
+                  Fast_Set := True;
+               exception
+                  when Constraint_Error =>
+                     raise Usage_Error with
+                       "--fast needs a whole number of seconds";
                end;
             elsif Has_Prefix (A, "--tab=") then
                Tab_Specs.Append
