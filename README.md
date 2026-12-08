@@ -109,7 +109,8 @@ email.
 | `--consent-column=COL` | column holding Yes once a volunteer has ticked the text consent box (default E). Row 2 must say Consent, or the sync is skipped |
 | `--dry-run` | for each person, show the email for their next date as it will read on the day it's sent (subject and body), even if that day is weeks away; send and record nothing |
 | `--once` | check once and exit (non-zero on any failure) |
-| `--tell` | read a one-off message from standard input — the first line is the subject, the rest the body, ending at a blank line or end of input — then send it once to each person on the tabs by email, text or both as their Notification Preference asks, and exit. Honours consent and `--dry-run` the same way reminders do |
+| `--tell` | read a one-off message from standard input — the first line is the subject, the rest the body, ending at a blank line or end of input — then send it once to each person on the tabs by email, text or both as their Notification Preference asks, and exit. Honours consent and `--dry-run` the same way reminders do. With `--tell` only the spreadsheet URL and a return address are required; the columns take their defaults (name A, email B, phone C, preference D, consent E) and the date column and days-before are ignored |
+| `--from=ADDRESS` | the return address for `--tell`, instead of giving it as the positional argument after the URL |
 | `--interval=MIN` | minutes between checks (default 10) |
 | `--fast=SECONDS` | seconds between checks, instead of `--interval`; handy for testing. Giving both `--fast` and `--interval` is an error |
 | `--log=FILE` | where sent reminders are recorded |

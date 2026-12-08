@@ -88,8 +88,11 @@ procedure Emailer is
            & " sent, send nothing");
       Say ("  --once             check the schedule once, then exit");
       Say ("  --tell             read a subject line then message lines (up to"
-           & " a blank line) from standard input, email it once to everyone"
-           & " on the tabs, then exit");
+           & " a blank line) from standard input, send it once to everyone"
+           & " on the tabs, then exit; needs only the URL and a return"
+           & " address");
+      Say ("  --from=ADDRESS     return address for --tell, instead of the"
+           & " positional one");
       Say ("  --interval=MIN     minutes between checks (default 10)");
       Say ("  --fast=SECONDS     seconds between checks, instead of --interval"
            & "; handy for testing");
@@ -233,6 +236,10 @@ procedure Emailer is
      To_Unbounded_String (Sent_Log.Default_Path);
    App_Password   : Unbounded_String;
 
+   --  --from gives the return address without the positional arguments, for
+   --  --tell. Empty unless the option was used.
+   From_Option    : Unbounded_String;
+
    procedure Parse_Command_Line is
       Positional : array (1 .. 7) of Unbounded_String;
       Count      : Natural := 0;
@@ -366,6 +373,9 @@ procedure Emailer is
                Has_Unassigned := True;
             elsif Has_Prefix (A, "--log=") then
                Log_Path := To_Unbounded_String (After_Prefix (A, "--log="));
+            elsif Has_Prefix (A, "--from=") then
+               From_Option :=
+                 To_Unbounded_String (After_Prefix (A, "--from="));
             elsif A = "-h" or else A = "--help" then
                raise Usage_Error;
             elsif A'Length > 1 and then A (A'First) = '-' then
@@ -379,29 +389,55 @@ procedure Emailer is
          end;
       end loop;
 
-      if Count < 6 then
-         raise Usage_Error with "expected at least 6 arguments";
+      if Count < 1 then
+         raise Usage_Error with "expected the spreadsheet URL";
       end if;
-
       Url := Positional (1);
-      Name_Column := Google_Sheets.To_Column_Number (Arg (2));
-      Email_Column := Google_Sheets.To_Column_Number (Arg (3));
-      Date_Column := Google_Sheets.To_Column_Number (Arg (4));
-      begin
-         Days_Before := Natural'Value (Arg (5));
-      exception
-         when Constraint_Error =>
+
+      if Tell then
+         --  --tell needs only the URL and a return address. The columns take
+         --  their defaults (name A, email B, phone C, preference D, consent E,
+         --  the last three still settable with their options); the date column
+         --  and days-before are not used. The return address, needed as the
+         --  Gmail login, comes from --from or the one argument after the URL.
+         Email_Column := Google_Sheets.To_Column_Number ("B");
+         if From_Option /= Null_Unbounded_String then
+            Return_Address := From_Option;
+         elsif Count >= 2 then
+            Return_Address := Positional (2);
+         else
             raise Usage_Error with
-              "DAYS_BEFORE must be a whole number of days, not """
-              & Arg (5) & """";
-      end;
-      Return_Address := Positional (6);
-      if not Looks_Like_Address (Arg (6)) then
-         raise Usage_Error with
-           "RETURN_ADDRESS is not an email address: """ & Arg (6) & """";
-      end if;
-      if Count = 7 then
-         Template := Load_Messages (Arg (7));
+              "--tell needs a return address, as --from=ADDRESS or the one"
+              & " argument after the URL";
+         end if;
+         if not Looks_Like_Address (To_String (Return_Address)) then
+            raise Usage_Error with
+              "RETURN_ADDRESS is not an email address: """
+              & To_String (Return_Address) & """";
+         end if;
+      else
+         if Count < 6 then
+            raise Usage_Error with "expected at least 6 arguments";
+         end if;
+         Name_Column := Google_Sheets.To_Column_Number (Arg (2));
+         Email_Column := Google_Sheets.To_Column_Number (Arg (3));
+         Date_Column := Google_Sheets.To_Column_Number (Arg (4));
+         begin
+            Days_Before := Natural'Value (Arg (5));
+         exception
+            when Constraint_Error =>
+               raise Usage_Error with
+                 "DAYS_BEFORE must be a whole number of days, not """
+                 & Arg (5) & """";
+         end;
+         Return_Address := Positional (6);
+         if not Looks_Like_Address (Arg (6)) then
+            raise Usage_Error with
+              "RETURN_ADDRESS is not an email address: """ & Arg (6) & """";
+         end if;
+         if Count = 7 then
+            Template := Load_Messages (Arg (7));
+         end if;
       end if;
 
       if Tab_Specs.Is_Empty then
