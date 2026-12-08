@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Starts (or restarts) the emailer daemon and shows what it did.
+# Restarts the emailer daemon and shows what it did.
 #
 # The program runs as a launch daemon, /Library/LaunchDaemons/local.emailer.plist,
 # so it starts at boot with nobody logged in. This script only pokes launchd;

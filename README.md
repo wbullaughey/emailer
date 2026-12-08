@@ -141,7 +141,7 @@ sudo launchctl bootstrap system /Library/LaunchDaemons/local.emailer.plist
 After changing the program, a template or `run-emailer.sh`:
 
 ```
-./schedule-emailer.sh       # restarts the daemon and shows the log
+./restart-emailer.sh        # restarts the daemon and shows the log
 ```
 
 or `sudo launchctl kickstart -k system/local.emailer`. Never start
