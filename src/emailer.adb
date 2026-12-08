@@ -662,18 +662,22 @@ procedure Emailer is
       end if;
    end Send_Reminder;
 
-   --  Note in the status tab that the program checked Tab today, and which
-   --  build is running. The note is rewritten after a rebuild, not only
-   --  once a day.
+   --  Note in the status tab the date and time the program last checked Tab,
+   --  and which build is running. Column B is updated every check so it shows
+   --  the latest time, not just the day. The build note is rewritten after a
+   --  rebuild.
    procedure Record_Send (Book : Google_Sheets.Spreadsheet; Tab : String) is
       use Google_Sheets;
-      Status     : constant Sheet := Open (Book, To_String (Status_Tab));
-      Data       : constant Grid := Read_All (Status, Formatted);
-      Row        : Natural := 0;
-      Today_Text : constant String :=
-        Schedule_Dates.Iso_Image (Schedule_Dates.Today);
-      Note_Text  : constant String :=
+      Status       : constant Sheet := Open (Book, To_String (Status_Tab));
+      Data         : constant Grid := Read_All (Status, Formatted);
+      Row          : Natural := 0;
+      Checked_Text : constant String :=
+        Ada.Calendar.Formatting.Image
+          (Ada.Calendar.Clock,
+           Time_Zone => Ada.Calendar.Time_Zones.UTC_Time_Offset);
+      Note_Text    : constant String :=
         "written by the emailer program, built " & Build_Info.Built_At;
+      New_Row      : Boolean;
    begin
       for R in 1 .. Data.Row_Count loop
          if Trim (Data.Cell (R, 1)) = Tab then
@@ -681,18 +685,15 @@ procedure Emailer is
             exit;
          end if;
       end loop;
-      --  Already recorded today by this build: nothing to write.
-      if Row /= 0 and then Trim (Data.Cell (Row, 2)) = Today_Text
-        and then Trim (Data.Cell (Row, 3)) = Note_Text
-      then
-         return;
-      end if;
-      if Row = 0 then
+      New_Row := Row = 0;
+      if New_Row then
          Row := Data.Row_Count + 1;
          Write (Status, Row, 1, Tab);
       end if;
-      Write (Status, Row, 2, Today_Text);
-      Write (Status, Row, 3, Note_Text);
+      Write (Status, Row, 2, Checked_Text);
+      if New_Row or else Trim (Data.Cell (Row, 3)) /= Note_Text then
+         Write (Status, Row, 3, Note_Text);
+      end if;
    exception
       when E : others =>
          Log (Tab & ": could not update the """ & To_String (Status_Tab)

@@ -94,7 +94,7 @@ email.
 | `--tab=NAME` | a tab to watch; repeat it for several tabs. Without it, the tab named by the URL is used |
 | `--tab=NAME:FILE` | the same, but that tab uses its own template file |
 | `--unassigned=FILE` | template for telling the alert recipients (`--alert-email` and `--alert-text`) — or the first person on the tab when neither alert is set — that nobody is scheduled for a tab's next date. Sent at the same lead time as reminders, once per tab per date. Without this option, no such message is sent |
-| `--status-tab=NAME` | tab holding one row per schedule tab: its name in column A, the date the program last checked it in column B, written once each day it runs, and in column C a note with the build that is running (rewritten after each rebuild). The Apps Script that rolls the dates reads column B |
+| `--status-tab=NAME` | tab holding one row per schedule tab: its name in column A, the date and time the program last checked it in column B, updated on every check, and in column C a note with the build that is running (rewritten after each rebuild). The Apps Script that rolls the dates reads column B |
 | `--unassigned-early=DAYS:FILE` | an earlier warning about the same empty date, DAYS ahead, sent to **everyone** on the tab so anyone can take it. It only goes out while the date is further off than DAYS_BEFORE, so it never lands on the same day as the `--unassigned` message |
 | `--phone-column=COL` | column of phone numbers (default C) |
 | `--prefer-column=COL` | column saying Email, Text, Both or None (default D). An empty or unrecognised cell means email |
