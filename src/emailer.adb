@@ -70,8 +70,10 @@ procedure Emailer is
            & " (default D)");
       Say ("  --twilio-sid=AC...  Twilio account, with TWILIO_AUTH_TOKEN set");
       Say ("  --twilio-from=MG... Twilio messaging service or phone number");
-      Say ("  --alert=ADDRESS    email this address about failures, at most"
+      Say ("  --alert-email=ADDR email this address about failures, at most"
            & " one message a day");
+      Say ("  --alert-text=PHONE also text this number about failures; needs"
+           & " --twilio-sid and --twilio-from");
       Say ("  --heartbeat=DAYS   also email it every DAYS days to say the"
            & " program is still running");
       Say ("  --notify-start     email it every time the program starts");
@@ -184,9 +186,11 @@ procedure Emailer is
    --  rolls the dates reads this and stops rolling when it goes stale.
    Status_Tab : Unbounded_String;
 
-   --  Where to report failures, at most once a day. Off unless --alert names
-   --  an address.
+   --  Where to report failures, at most once a day. Email is off unless
+   --  --alert-email names an address; texting is off unless --alert-text
+   --  names a phone number. Either, both or neither may be set.
    Alert_Address : Unbounded_String;
+   Alert_Phone   : Unbounded_String;
 
    --  How often to say it is still running, in days. 0 means never.
    Heartbeat_Days : Natural := 0;
@@ -279,14 +283,27 @@ procedure Emailer is
                      raise Usage_Error with
                        "--heartbeat needs a whole number of days";
                end;
-            elsif Has_Prefix (A, "--alert=") then
+            elsif Has_Prefix (A, "--alert-email=") then
                Alert_Address :=
-                 To_Unbounded_String (After_Prefix (A, "--alert="));
+                 To_Unbounded_String (After_Prefix (A, "--alert-email="));
                if not Looks_Like_Address (To_String (Alert_Address)) then
                   raise Usage_Error with
-                    "--alert needs an email address, not """
+                    "--alert-email needs an email address, not """
                     & To_String (Alert_Address) & """";
                end if;
+            elsif Has_Prefix (A, "--alert-text=") then
+               declare
+                  Raw    : constant String :=
+                    After_Prefix (A, "--alert-text=");
+                  Number : constant String := Twilio_Sms.To_E164 (Raw);
+               begin
+                  if Number = "" then
+                     raise Usage_Error with
+                       "--alert-text needs a phone number, not """
+                       & Raw & """";
+                  end if;
+                  Alert_Phone := To_Unbounded_String (Number);
+               end;
             elsif Has_Prefix (A, "--status-tab=") then
                Status_Tab :=
                  To_Unbounded_String (After_Prefix (A, "--status-tab="));
@@ -618,18 +635,17 @@ procedure Emailer is
    --  One report a day, listing what has gone wrong since the last one.
    --  The sent log remembers the day, so a restart cannot repeat it.
    procedure Report_Problems (Book : Google_Sheets.Spreadsheet) is
-      Today : constant String :=
+      Today     : constant String :=
         Schedule_Dates.Iso_Image (Schedule_Dates.Today);
-      Key   : constant String :=
-        Google_Sheets.Spreadsheet_Id (Book) & "|alert|" & Today;
-      Lines : Unbounded_String;
-      Count : constant Natural := Natural (Problems.Length);
+      Id        : constant String := Google_Sheets.Spreadsheet_Id (Book);
+      Email_Key : constant String := Id & "|alert|" & Today;
+      Text_Key  : constant String := Id & "|alert-text|" & Today;
+      Lines     : Unbounded_String;
+      Count     : constant Natural := Natural (Problems.Length);
+      Noun      : constant String :=
+        (if Count = 1 then " problem" else " problems");
    begin
-      if Count = 0
-        or else Alert_Address = Null_Unbounded_String
-        or else Dry_Run
-        or else Sent.Contains (Key)
-      then
+      if Count = 0 or else Dry_Run then
          return;
       end if;
 
@@ -637,29 +653,71 @@ procedure Emailer is
          Append (Lines, "  " & To_String (Item.Text) & ASCII.LF);
       end loop;
 
-      Gmail_Smtp.Send
-        (From_Address => To_String (Return_Address),
-         App_Password => To_String (App_Password),
-         To_Name      => "",
-         To_Address   => To_String (Alert_Address),
-         Subject      => "emailer:" & Natural'Image (Count)
-                         & (if Count = 1 then " problem" else " problems")
-                         & " on " & Today,
-         Body_Text    =>
-           "The schedule emailer ran into" & Natural'Image (Count)
-           & (if Count = 1 then " problem" else " problems") & " today:"
-           & ASCII.LF & ASCII.LF & To_String (Lines) & ASCII.LF
-           & "Each of these was still failing ten minutes after it first"
-           & " appeared, so none of them is a passing hiccup." & ASCII.LF
-           & "The program keeps trying every 10 minutes." & ASCII.LF
-           & "The full log is ~/.emailer/emailer.out on the Mac." & ASCII.LF);
-      Sent.Add (Key);
-      Problems.Clear;
-      Log ("reported" & Natural'Image (Count) & " problems to "
-           & To_String (Alert_Address));
-   exception
-      when E : others =>
-         Log ("could not send the problem report: " & Exception_Message (E));
+      --  Email and text each carry their own day key, so a failure on one
+      --  channel retries on the next cycle without re-sending the other.
+      if Alert_Address /= Null_Unbounded_String
+        and then not Sent.Contains (Email_Key)
+      then
+         begin
+            Gmail_Smtp.Send
+              (From_Address => To_String (Return_Address),
+               App_Password => To_String (App_Password),
+               To_Name      => "",
+               To_Address   => To_String (Alert_Address),
+               Subject      => "emailer:" & Natural'Image (Count) & Noun
+                               & " on " & Today,
+               Body_Text    =>
+                 "The schedule emailer ran into" & Natural'Image (Count)
+                 & Noun & " today:"
+                 & ASCII.LF & ASCII.LF & To_String (Lines) & ASCII.LF
+                 & "Each of these was still failing ten minutes after it"
+                 & " first appeared, so none of them is a passing hiccup."
+                 & ASCII.LF
+                 & "The program keeps trying every 10 minutes." & ASCII.LF
+                 & "The full log is ~/.emailer/emailer.out on the Mac."
+                 & ASCII.LF);
+            Sent.Add (Email_Key);
+            Log ("reported" & Natural'Image (Count) & " problems to "
+                 & To_String (Alert_Address));
+         exception
+            when E : others =>
+               Log ("could not email the problem report: "
+                    & Exception_Message (E));
+         end;
+      end if;
+
+      if Alert_Phone /= Null_Unbounded_String
+        and then not Sent.Contains (Text_Key)
+      then
+         begin
+            Twilio_Sms.Send
+              (Account_Sid => To_String (Twilio_Sid),
+               Auth_Token  => To_String (Twilio_Token),
+               Sender      => To_String (Twilio_Sender),
+               To_Number   => To_String (Alert_Phone),
+               Message     =>
+                 "emailer:" & Natural'Image (Count) & Noun & " on " & Today
+                 & ":" & ASCII.LF & To_String (Lines)
+                 & "Still failing after 10 minutes. See the log on the Mac.");
+            Sent.Add (Text_Key);
+            Log ("texted" & Natural'Image (Count) & " problems to "
+                 & To_String (Alert_Phone));
+         exception
+            when E : others =>
+               Log ("could not text the problem report: "
+                    & Exception_Message (E));
+         end;
+      end if;
+
+      --  Clear only once every channel in use has reported, so an unsent
+      --  channel keeps the problems to try again next cycle.
+      if (Alert_Address = Null_Unbounded_String
+          or else Sent.Contains (Email_Key))
+        and then (Alert_Phone = Null_Unbounded_String
+                  or else Sent.Contains (Text_Key))
+      then
+         Problems.Clear;
+      end if;
    end Report_Problems;
 
    --  What both the start notice and the weekly note say.
@@ -1412,6 +1470,14 @@ begin
    then
       raise Usage_Error with
         "texting needs both --twilio-sid and --twilio-from";
+   end if;
+
+   if Alert_Phone /= Null_Unbounded_String
+     and then (Twilio_Sid = Null_Unbounded_String
+               or else Twilio_Sender = Null_Unbounded_String)
+   then
+      raise Usage_Error with
+        "--alert-text needs --twilio-sid and --twilio-from, so it can text";
    end if;
 
    Sent.Open (To_String (Log_Path));

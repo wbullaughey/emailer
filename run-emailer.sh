@@ -24,22 +24,17 @@ if [ -z "$GMAIL_APP_PASSWORD" ]; then
 fi
 export GMAIL_APP_PASSWORD
 
-# Texting through Twilio. The account SID lives in ~/.emailer/twilio_sid and
-# the sender (an MG... messaging service, or a +1... number) in
-# ~/.emailer/twilio_from; GitHub treats the SID as a secret, so neither
-# belongs in this file. The auth token is in the Keychain, or in
-# ~/.emailer/twilio_auth_token for when this runs before anyone logs in:
+# Texting through Twilio. The account SID lives in ~/.emailer/twilio_sid;
+# GitHub treats it as a secret, so it must not be hardcoded here. The sender
+# is the MG... messaging service SID, set below. The auth token is in the
+# Keychain, or in ~/.emailer/twilio_auth_token for when this runs before
+# anyone logs in:
 #   security add-generic-password -s emailer-twilio -a <ACCOUNT_SID> -w
-#
-# Texting stays off while twilio_from is empty. Leave it empty until the A2P
-# campaign is approved: carriers drop messages from an unregistered number
-# (error 30034) while Twilio still reports success, so a "Text" person would
-# hear nothing at all.
 file_value() {      # file_value <path>
    [ -r "$1" ] && tr -d '[:space:]' < "$1"
 }
 TWILIO_SID=$(file_value "$HOME/.emailer/twilio_sid")
-TWILIO_FROM=$(file_value "$HOME/.emailer/twilio_from")
+TWILIO_FROM=MGfe2f6bca200d7bd59d0127feebfd7a7e
 TWILIO_ARGS=()
 if [ -n "$TWILIO_SID" ] && [ -n "$TWILIO_FROM" ]; then
    TWILIO_AUTH_TOKEN=$(secret emailer-twilio "$TWILIO_SID" \
@@ -79,6 +74,7 @@ exec bin/emailer \
    --unassigned=unassigned_message.txt:unassigned_text.txt \
    --unassigned-early=10:unassigned_early_message.txt:unassigned_early_text.txt \
    --status-tab="Emailer Status" \
-   --alert=wayne-bu@ucwc-pa.org \
+   --alert-email=wayne-bu@ucwc-pa.org \
+   --alert-text=4846787757 \
    --heartbeat=7 --notify-start \
    "${TWILIO_ARGS[@]}" 2>&1 | tee -a list.txt

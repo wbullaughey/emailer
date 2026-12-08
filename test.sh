@@ -14,4 +14,5 @@ TWILIO_SID=$(tr -d '[:space:]' < "$HOME/.emailer/twilio_sid")
 bin/emailer "https://docs.google.com/spreadsheets/d/1kzXlT0D0vcUmebO8fct5eLfdjZAjTBWPFw_trtU0-pU/edit?gid=0#gid=0" \
    A B F 3 wayne-bu@ucwc-pa.org --twilio-sid="$TWILIO_SID" \
    --twilio-from=MGfe2f6bca200d7bd59d0127feebfd7a7e \
+   --alert-email=wayne-bu@ucwc-pa.org --alert-text=4846787757 \
    --once --tab=Camera --tab="In House Sound" --tab="Streaming Sound"
