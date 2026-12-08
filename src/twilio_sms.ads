@@ -7,7 +7,14 @@
 
 package Twilio_Sms is
 
+   --  A problem with the message itself: an unusable number, a number Twilio
+   --  rejects, or one it accepts but cannot deliver. Worth acting on.
    Sms_Error : exception;
+
+   --  Twilio or the network was momentarily unreachable. The same text may
+   --  well succeed on a later try, so the caller should not treat it as a
+   --  permanent problem with the number.
+   Sms_Unavailable : exception;
 
    --  A phone number as Twilio wants it: +1 and ten digits for US numbers.
    --  Copes with "484-678-7757", "(302) 540-2696", "203 984-3499" and the

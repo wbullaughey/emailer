@@ -79,6 +79,14 @@ Texts go only to volunteers whose latest form answer ticks the text consent
 box and whose preference is Text or Both. A Text or Both volunteer without
 consent is emailed instead. Email-only volunteers are never texted.
 
+After Twilio accepts a text the program follows its delivery status for a few
+seconds. A number Twilio rejects, or accepts but cannot deliver (for example a
+number not registered for A2P, error 30034), counts as a failure rather than a
+silent success. When a text to someone fails for a bad number, that reminder
+is emailed instead so they still hear about the date; a momentary Twilio or
+network problem is left to retry on the next cycle and does not switch them to
+email.
+
 ## Options
 
 | option | |
@@ -101,7 +109,9 @@ consent is emailed instead. Email-only volunteers are never texted.
 | `--consent-column=COL` | column holding Yes once a volunteer has ticked the text consent box (default E). Row 2 must say Consent, or the sync is skipped |
 | `--dry-run` | for each person, show the email for their next date as it will read on the day it's sent (subject and body), even if that day is weeks away; send and record nothing |
 | `--once` | check once and exit (non-zero on any failure) |
+| `--tell` | read a one-off message from standard input — the first line is the subject, the rest the body, ending at a blank line or end of input — then send it once to each person on the tabs by email, text or both as their Notification Preference asks, and exit. Honours consent and `--dry-run` the same way reminders do |
 | `--interval=MIN` | minutes between checks (default 10) |
+| `--fast=SECONDS` | seconds between checks, instead of `--interval`; handy for testing. Giving both `--fast` and `--interval` is an error |
 | `--log=FILE` | where sent reminders are recorded |
 
 ## One-time setup

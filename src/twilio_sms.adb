@@ -8,6 +8,13 @@ package body Twilio_Sms is
    LF  : constant Character := ASCII.LF;
    Api : constant String := "https://api.twilio.com/2010-04-01/Accounts/";
 
+   --  How long to watch a just-sent text for a delivery verdict. Twilio
+   --  accepts a message (HTTP 2xx) long before the carrier says whether it
+   --  arrived, so a bad-but-well-formed number looks fine until its status
+   --  turns "undelivered". Poll the message a few times to catch that.
+   Poll_Attempts : constant := 6;
+   Poll_Delay    : constant Duration := 2.0;
+
    procedure To_E164 (Number : String; Valid : out Boolean;
                       Result : out String; Last : out Natural)
    is
@@ -66,6 +73,62 @@ package body Twilio_Sms is
          return Content;
    end Error_Text;
 
+   --  Ask Twilio for the message's delivery status until it settles. A
+   --  terminal failure ("undelivered"/"failed", for example error 30034 when
+   --  the number is not registered) becomes an Sms_Error. "delivered" is a
+   --  success; a message still "queued"/"sending"/"sent" after the last poll
+   --  is left alone, since many carriers never send a delivery receipt.
+   procedure Check_Delivery
+     (Account_Sid : String; Auth_Token : String; Message_Sid : String)
+   is
+      use External_Tools;
+      Url : constant String :=
+        Api & Account_Sid & "/Messages/" & Message_Sid & ".json";
+   begin
+      for Attempt in 1 .. Poll_Attempts loop
+         declare
+            Reply : Http_Response;
+         begin
+            Reply := Curl_Http
+              ("url = " & Config_Quote (Url) & LF
+               & "user = " & Config_Quote (Account_Sid & ":" & Auth_Token)
+               & LF);
+            exit when Reply.Status not in 200 .. 299;   --  cannot check now
+            declare
+               Doc    : constant Json_Lite.Document :=
+                 Json_Lite.Parse (To_String (Reply.Content));
+               Status : constant String :=
+                 Doc.Member_Text (Doc.Root, "status", "");
+            begin
+               if Status = "delivered" then
+                  return;
+               elsif Status = "undelivered" or else Status = "failed" then
+                  declare
+                     Code : constant String :=
+                       Doc.Member_Text (Doc.Root, "error_code", "");
+                     Note : constant String :=
+                       Doc.Member_Text (Doc.Root, "error_message", "");
+                  begin
+                     raise Sms_Error with
+                       "Twilio could not deliver the text (" & Status
+                       & (if Code /= "" then ", error " & Code else "")
+                       & (if Note /= "" then ": " & Note else "") & ")";
+                  end;
+               end if;
+               --  queued, accepted, sending or sent: not settled yet.
+            exception
+               when Json_Lite.Json_Error =>
+                  return;   --  unreadable reply; do not invent a failure
+            end;
+         exception
+            when External_Tools.Tool_Error =>
+               return;   --  cannot reach Twilio to check; it was accepted
+         end;
+         exit when Attempt = Poll_Attempts;
+         delay Poll_Delay;
+      end loop;
+   end Check_Delivery;
+
    procedure Send
      (Account_Sid : String;
       Auth_Token  : String;
@@ -88,16 +151,32 @@ package body Twilio_Sms is
          & "data-urlencode = " & Config_Quote ("To=" & To_Number) & LF
          & "data-urlencode = " & Config_Quote ("Body=" & Message) & LF);
    begin
-      if Reply.Status not in 200 .. 299 then
+      if Reply.Status in 500 .. 599 then
+         raise Sms_Unavailable with
+           "Twilio is unavailable (HTTP" & Natural'Image (Reply.Status)
+           & "): " & Error_Text (To_String (Reply.Content));
+      elsif Reply.Status not in 200 .. 299 then
          raise Sms_Error with
            "Twilio refused the text (HTTP" & Natural'Image (Reply.Status)
            & "): " & Error_Text (To_String (Reply.Content));
       end if;
+
+      --  Accepted; now follow its status to see if it was really delivered.
+      declare
+         Doc : constant Json_Lite.Document :=
+           Json_Lite.Parse (To_String (Reply.Content));
+         Sid : constant String := Doc.Member_Text (Doc.Root, "sid", "");
+      begin
+         if Sid /= "" then
+            Check_Delivery (Account_Sid, Auth_Token, Sid);
+         end if;
+      exception
+         when Json_Lite.Json_Error =>
+            null;   --  no sid to follow; take Twilio's word that it was sent
+      end;
    exception
-      when Sms_Error =>
-         raise;
       when E : External_Tools.Tool_Error =>
-         raise Sms_Error with Ada.Exceptions.Exception_Message (E);
+         raise Sms_Unavailable with Ada.Exceptions.Exception_Message (E);
    end Send;
 
 end Twilio_Sms;

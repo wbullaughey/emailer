@@ -87,6 +87,9 @@ procedure Emailer is
       Say ("  --dry-run          show each person's next email as it will be"
            & " sent, send nothing");
       Say ("  --once             check the schedule once, then exit");
+      Say ("  --tell             read a subject line then message lines (up to"
+           & " a blank line) from standard input, email it once to everyone"
+           & " on the tabs, then exit");
       Say ("  --interval=MIN     minutes between checks (default 10)");
       Say ("  --fast=SECONDS     seconds between checks, instead of --interval"
            & "; handy for testing");
@@ -220,6 +223,9 @@ procedure Emailer is
    type Channel_Kind is (By_Email, By_Text);
    Dry_Run        : Boolean := False;
    Once           : Boolean := False;
+   --  --tell: read a one-off message from standard input and email it to
+   --  everyone on the tabs, once each, then exit.
+   Tell           : Boolean := False;
    Interval       : Duration := 600.0;
    Interval_Set   : Boolean := False;   --  --interval was given
    Fast_Set       : Boolean := False;   --  --fast was given
@@ -242,6 +248,8 @@ procedure Emailer is
                Dry_Run := True;
             elsif A = "--once" then
                Once := True;
+            elsif A = "--tell" then
+               Tell := True;
             elsif Has_Prefix (A, "--interval=") then
                if Fast_Set then
                   raise Usage_Error with
@@ -866,6 +874,153 @@ procedure Emailer is
               & Exception_Message (E));
    end Send_Heartbeat;
 
+   --  Send a one-off message, typed on standard input, to the people on the
+   --  tabs, by email, text or both as each one's Notification Preference asks.
+   --  A person on several tabs is reached on every channel any of their rows
+   --  selects, but no channel twice: one email per address, one text per
+   --  number.
+   procedure Tell_Everyone (Book : Google_Sheets.Spreadsheet) is
+      use Google_Sheets;
+      Texting_On : constant Boolean :=
+        Twilio_Sid /= Null_Unbounded_String
+        and then Twilio_Sender /= Null_Unbounded_String;
+      Subject    : Unbounded_String;
+      Message    : Unbounded_String;
+      Emailed    : Text_Sets.Set;   --  lowercased addresses already emailed
+      Texted     : Text_Sets.Set;   --  phone numbers already texted
+      Emails     : Natural := 0;
+      Texts      : Natural := 0;
+   begin
+      Ada.Text_IO.Put ("Subject: ");
+      Ada.Text_IO.Flush;
+      Ada.Text_IO.Put_Line ("Message (end with a blank line):");
+      Ada.Text_IO.Flush;
+      begin
+         Subject := To_Unbounded_String (Ada.Text_IO.Get_Line);
+         loop
+            declare
+               Line : constant String := Ada.Text_IO.Get_Line;
+            begin
+               exit when Line = "";
+               Append (Message, Line & ASCII.LF);
+            end;
+         end loop;
+      exception
+         when Ada.Text_IO.End_Error =>
+            null;   --  end of input finishes the message, blank line or not
+      end;
+
+      for Setting of Tabs loop
+         declare
+            Wanted   : constant String := To_String (Setting.Name);
+            Schedule : constant Sheet :=
+              Open (Book,
+                    (if Wanted = "" then Url_Tab_Name (Book) else Wanted));
+            Data     : constant Grid := Read_All (Schedule, Unformatted);
+         begin
+            for Row in 1 .. Data.Row_Count loop
+               declare
+                  Address  : constant String :=
+                    Trim (Data.Cell (Row, Email_Column));
+                  Name     : constant String :=
+                    Trim (Data.Cell (Row, Name_Column));
+                  Lower    : constant String :=
+                    Ada.Characters.Handling.To_Lower (Address);
+                  Prefers  : constant String :=
+                    Ada.Characters.Handling.To_Lower
+                      (Trim (Data.Cell (Row, Prefer_Column)));
+                  Consent  : constant String :=
+                    Ada.Characters.Handling.To_Lower
+                      (Trim (Data.Cell (Row, Consent_Column)));
+                  Number   : constant String :=
+                    Twilio_Sms.To_E164 (Trim (Data.Cell (Row, Phone_Column)));
+                  To_Name  : constant String :=
+                    (if Name = "" then Address else Name);
+                  --  The same consent and fall-back rules the reminders use.
+                  May_Text : constant Boolean :=
+                    Texting_On and then Number /= ""
+                    and then (Consent = "true" or else Consent = "yes");
+                  Do_Email : Boolean;
+                  Do_Text  : Boolean;
+               begin
+                  if not Looks_Like_Address (Address) then
+                     Do_Email := False;
+                     Do_Text  := False;
+                  elsif Prefers = "none" or else Prefers = "no" then
+                     Do_Email := False;
+                     Do_Text  := False;
+                  elsif Prefers = "text" or else Prefers = "sms" then
+                     Do_Text  := May_Text;
+                     Do_Email := not May_Text;   --  email when it cannot text
+                  elsif Prefers = "both" then
+                     Do_Email := True;
+                     Do_Text  := May_Text;
+                  else   --  "email", blank or anything unrecognised
+                     Do_Email := True;
+                     Do_Text  := False;
+                  end if;
+
+                  if Do_Email and then not Emailed.Contains (Lower) then
+                     Emailed.Insert (Lower);
+                     if Dry_Run then
+                        Log ("would email " & To_Name & " " & Address);
+                        Emails := Emails + 1;
+                     else
+                        begin
+                           Gmail_Smtp.Send
+                             (From_Address => To_String (Return_Address),
+                              App_Password => To_String (App_Password),
+                              To_Name      => Name,
+                              To_Address   => Address,
+                              Subject      => To_String (Subject),
+                              Body_Text    => To_String (Message));
+                           Log ("emailed " & To_Name & " " & Address);
+                           Emails := Emails + 1;
+                        exception
+                           when E : Gmail_Smtp.Send_Error =>
+                              Log ("could not email " & Address & ": "
+                                   & Exception_Message (E));
+                        end;
+                     end if;
+                  end if;
+
+                  if Do_Text and then not Texted.Contains (Number) then
+                     Texted.Insert (Number);
+                     if Dry_Run then
+                        Log ("would text " & To_Name & " " & Number);
+                        Texts := Texts + 1;
+                     else
+                        begin
+                           Twilio_Sms.Send
+                             (Account_Sid => To_String (Twilio_Sid),
+                              Auth_Token  => To_String (Twilio_Token),
+                              Sender      => To_String (Twilio_Sender),
+                              To_Number   => Number,
+                              Message     => To_String (Message));
+                           Log ("texted " & To_Name & " " & Number);
+                           Texts := Texts + 1;
+                        exception
+                           when E : Twilio_Sms.Sms_Error
+                                  | Twilio_Sms.Sms_Unavailable =>
+                              Log ("could not text " & Number & ": "
+                                   & Exception_Message (E));
+                        end;
+                     end if;
+                  end if;
+               end;
+            end loop;
+         exception
+            when E : others =>
+               Log ((if Wanted = "" then "" else Wanted & ": ")
+                    & Exception_Message (E));
+         end;
+      end loop;
+
+      Log ((if Dry_Run then "would tell " else "told ")
+           & Natural'Image (Emails) & " by email and"
+           & Natural'Image (Texts) & " by text");
+   end Tell_Everyone;
+
    --  One form answer. Answers are keyed by name, so only the last answer
    --  for each name is kept.
    type Answer is record
@@ -1281,11 +1436,12 @@ procedure Emailer is
                for Channel in Channel_Kind loop
                   declare
                      Address : constant String := To_String (P.Address);
-                     Key     : constant String :=
+                     Base    : constant String :=
                        Spreadsheet_Id (Book) & "|" & Tab_Name (Schedule)
                        & "|" & Ada.Characters.Handling.To_Lower (Address)
-                       & "|" & Schedule_Dates.Iso_Image (P.Date)
-                       & (if Channel = By_Text then "|text" else "");
+                       & "|" & Schedule_Dates.Iso_Image (P.Date);
+                     Key     : constant String :=
+                       Base & (if Channel = By_Text then "|text" else "");
                   begin
                      if not Wants (P, Channel) then
                         null;
@@ -1303,7 +1459,8 @@ procedure Emailer is
                         Sent_Count := Sent_Count + 1;
                      end if;
                   exception
-                     when E : Gmail_Smtp.Send_Error | Twilio_Sms.Sms_Error =>
+                     when E : Gmail_Smtp.Send_Error
+                            | Twilio_Sms.Sms_Unavailable =>
                         Failed := Failed + 1;
                         Log (Tab & ": could not reach " & Address & " (row"
                              & Positive'Image (P.Row) & "): "
@@ -1311,6 +1468,46 @@ procedure Emailer is
                         Note_Problem (Tab & ": could not reach " & Address
                                       & " (row" & Positive'Image (P.Row)
                                       & "): " & Exception_Message (E));
+                     when E : Twilio_Sms.Sms_Error =>
+                        --  The number is no good. Report it, and if the person
+                        --  was not already emailed, send this reminder by
+                        --  email so they still hear about the date.
+                        Failed := Failed + 1;
+                        if Channel = By_Text
+                          and then not Sent.Contains (Base)
+                        then
+                           Log (Tab & ": could not text " & Address & " (row"
+                                & Positive'Image (P.Row)
+                                & "), emailing instead: "
+                                & Exception_Message (E));
+                           Note_Problem (Tab & ": could not text " & Address
+                                         & " (row" & Positive'Image (P.Row)
+                                         & "), emailed instead: "
+                                         & Exception_Message (E));
+                           begin
+                              Send_Reminder (Tab, Messages, P, By_Email,
+                                             P.Date, Send_Day);
+                              if not Dry_Run then
+                                 Sent.Add (Base);
+                              end if;
+                              Sent_Count := Sent_Count + 1;
+                           exception
+                              when F : Gmail_Smtp.Send_Error =>
+                                 Log (Tab & ": the email to " & Address
+                                      & " also failed: "
+                                      & Exception_Message (F));
+                                 Note_Problem (Tab & ": the email to "
+                                               & Address & " also failed: "
+                                               & Exception_Message (F));
+                           end;
+                        else
+                           Log (Tab & ": could not text " & Address & " (row"
+                                & Positive'Image (P.Row) & "): "
+                                & Exception_Message (E));
+                           Note_Problem (Tab & ": could not text " & Address
+                                         & " (row" & Positive'Image (P.Row)
+                                         & "): " & Exception_Message (E));
+                        end if;
                   end;
                end loop;
             end if;
@@ -1381,12 +1578,47 @@ procedure Emailer is
                         end if;
                      exception
                         when E : Gmail_Smtp.Send_Error
-                               | Twilio_Sms.Sms_Error =>
+                               | Twilio_Sms.Sms_Unavailable =>
                            Failed := Failed + 1;
                            Log (Tab & ": could not reach " & Address & ": "
                                 & Exception_Message (E));
                            Note_Problem (Tab & ": could not reach " & Address
                                          & ": " & Exception_Message (E));
+                        when E : Twilio_Sms.Sms_Error =>
+                           --  Bad number. Report it, and if the email has not
+                           --  already gone, send this notice by email instead.
+                           Failed := Failed + 1;
+                           if Channel = By_Text
+                             and then not Sent.Contains (Base)
+                           then
+                              Log (Tab & ": could not text " & Address
+                                   & ", emailing instead: "
+                                   & Exception_Message (E));
+                              Note_Problem (Tab & ": could not text " & Address
+                                            & ", emailed instead: "
+                                            & Exception_Message (E));
+                              begin
+                                 Send_Reminder (Tab, Messages, Who, By_Email,
+                                                Next_Date, Send_Day);
+                                 if not Dry_Run then
+                                    Sent.Add (Base);
+                                 end if;
+                                 Sent_Count := Sent_Count + 1;
+                              exception
+                                 when F : Gmail_Smtp.Send_Error =>
+                                    Log (Tab & ": the email to " & Address
+                                         & " also failed: "
+                                         & Exception_Message (F));
+                                    Note_Problem (Tab & ": the email to "
+                                                  & Address & " also failed: "
+                                                  & Exception_Message (F));
+                              end;
+                           else
+                              Log (Tab & ": could not text " & Address & ": "
+                                   & Exception_Message (E));
+                              Note_Problem (Tab & ": could not text " & Address
+                                            & ": " & Exception_Message (E));
+                           end if;
                      end;
                   end loop;
                end if;
@@ -1510,6 +1742,11 @@ begin
       Book : constant Google_Sheets.Spreadsheet :=
         Google_Sheets.Open (To_String (Url));
    begin
+      if Tell then
+         Tell_Everyone (Book);
+         return;
+      end if;
+
       Log ("emailer started: sending" & Natural'Image (Days_Before)
            & " days before each date, checking every"
            & Integer'Image (Integer (Interval / 60.0)) & " minutes"
