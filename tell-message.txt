@@ -1,3 +1,5 @@
-Rehearsal time change
-This week's rehearsal is at 7pm instead of 6:30.
-Please arrive a few minutes early.
+Tell test message
+this is a tell message line 1
+line 2
+
+

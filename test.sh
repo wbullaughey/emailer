@@ -8,8 +8,19 @@
 # The Twilio account SID is read from ~/.emailer/twilio_sid; GitHub treats it as
 # a secret, so it must not be hardcoded here. The MG... sender is hardcoded so
 # this test texts even while the production ~/.emailer/twilio_from is empty.
-# Set TWILIO_AUTH_TOKEN in the environment before running.
 TWILIO_SID=$(tr -d '[:space:]' < "$HOME/.emailer/twilio_sid")
+
+# The auth token comes from the login Keychain, or ~/.emailer/twilio_auth_token,
+# unless it is already set in the environment.
+if [ -z "$TWILIO_AUTH_TOKEN" ]; then
+   TWILIO_AUTH_TOKEN=$(security find-generic-password -s emailer-twilio \
+                       -a "$TWILIO_SID" -w 2> /dev/null)
+   if [ -z "$TWILIO_AUTH_TOKEN" ] && [ -r "$HOME/.emailer/twilio_auth_token" ]
+   then
+      TWILIO_AUTH_TOKEN=$(tr -d '[:space:]' < "$HOME/.emailer/twilio_auth_token")
+   fi
+fi
+export TWILIO_AUTH_TOKEN
 
 # Keep the test's own sent log, separate from the production ~/.emailer/sent.log,
 # and clear it each run so already-sent reminders are resent for testing.

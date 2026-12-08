@@ -7,9 +7,20 @@
 # the columns take their defaults (name A, email B, phone C, preference D,
 # consent E). The Twilio account SID is read from ~/.emailer/twilio_sid (GitHub
 # treats it as a secret) and the MG... sender is hardcoded, so texts go out
-# even while the production ~/.emailer/twilio_from is empty. Set
-# TWILIO_AUTH_TOKEN in the environment before running.
+# even while the production ~/.emailer/twilio_from is empty.
 TWILIO_SID=$(tr -d '[:space:]' < "$HOME/.emailer/twilio_sid")
+
+# The auth token comes from the login Keychain, or ~/.emailer/twilio_auth_token,
+# unless it is already set in the environment.
+if [ -z "$TWILIO_AUTH_TOKEN" ]; then
+   TWILIO_AUTH_TOKEN=$(security find-generic-password -s emailer-twilio \
+                       -a "$TWILIO_SID" -w 2> /dev/null)
+   if [ -z "$TWILIO_AUTH_TOKEN" ] && [ -r "$HOME/.emailer/twilio_auth_token" ]
+   then
+      TWILIO_AUTH_TOKEN=$(tr -d '[:space:]' < "$HOME/.emailer/twilio_auth_token")
+   fi
+fi
+export TWILIO_AUTH_TOKEN
 
 # Keep the test's own sent log, separate from the production ~/.emailer/sent.log.
 SENT_LOG=/tmp/emailer_test_sent.log
@@ -20,5 +31,5 @@ bin/emailer "https://docs.google.com/spreadsheets/d/1kzXlT0D0vcUmebO8fct5eLfdjZA
    --twilio-sid="$TWILIO_SID" \
    --twilio-from=MGfe2f6bca200d7bd59d0127feebfd7a7e \
    --log="$SENT_LOG" \
-   --tab=Camera --tab="In House Sound" --tab="Streaming Sound" \
+   --tab="In House Sound" \
    < tell-message.txt

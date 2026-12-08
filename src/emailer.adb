@@ -1032,7 +1032,10 @@ procedure Emailer is
                               Auth_Token  => To_String (Twilio_Token),
                               Sender      => To_String (Twilio_Sender),
                               To_Number   => Number,
-                              Message     => To_String (Message));
+                              --  A text has no subject line, so lead the body
+                              --  with it.
+                              Message     => To_String (Subject) & ASCII.LF
+                                             & To_String (Message));
                            Log ("texted " & To_Name & " " & Number);
                            Texts := Texts + 1;
                         exception
