@@ -14,10 +14,14 @@ fi
 echo "Restarting the emailer daemon (this asks for your password)..."
 sudo launchctl kickstart -k system/local.emailer || exit 1
 
-sleep 5
+# Give it long enough to read every tab (each takes a second or two) before
+# showing the log, so all of this run's tab summaries appear.
+sleep 10
 if pgrep -f "bin/emailer" > /dev/null; then
    echo "emailer is running (pid $(pgrep -f 'emailer')). Watch it with:  tail -f $OUT"
-   tail -5 "$OUT"
+   # Everything since this run started, however many tabs there are.
+   awk '/emailer process started/ { buf = "" } { buf = buf $0 ORS }
+        END { printf "%s", buf }' "$OUT"
 else
    echo "emailer did not come up. Its output:" >&2
    tail -20 "$OUT" >&2

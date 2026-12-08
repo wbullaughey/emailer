@@ -46,7 +46,7 @@ Who hears about a date, in order:
 |---|---|---|
 | DAYS days ahead (`--unassigned-early`) | everyone on the tab | no box ticked for that date |
 | DAYS_BEFORE days ahead | the people with a box ticked | one email each |
-| DAYS_BEFORE days ahead (`--unassigned`) | the first person on the tab | still no box ticked |
+| DAYS_BEFORE days ahead (`--unassigned`) | the alert recipients (`--alert-email`, `--alert-text`), or the first person on the tab if neither is set | still no box ticked |
 
 ## Message text
 
@@ -93,7 +93,7 @@ email.
 |---|---|
 | `--tab=NAME` | a tab to watch; repeat it for several tabs. Without it, the tab named by the URL is used |
 | `--tab=NAME:FILE` | the same, but that tab uses its own template file |
-| `--unassigned=FILE` | template for telling the first person listed on a tab that nobody is scheduled for its next date. Sent at the same lead time as reminders, once per tab per date. Without this option, no such message is sent |
+| `--unassigned=FILE` | template for telling the alert recipients (`--alert-email` and `--alert-text`) — or the first person on the tab when neither alert is set — that nobody is scheduled for a tab's next date. Sent at the same lead time as reminders, once per tab per date. Without this option, no such message is sent |
 | `--status-tab=NAME` | tab holding one row per schedule tab: its name in column A, the date the program last checked it in column B, written once each day it runs, and in column C a note with the build that is running (rewritten after each rebuild). The Apps Script that rolls the dates reads column B |
 | `--unassigned-early=DAYS:FILE` | an earlier warning about the same empty date, DAYS ahead, sent to **everyone** on the tab so anyone can take it. It only goes out while the date is further off than DAYS_BEFORE, so it never lands on the same day as the `--unassigned` message |
 | `--phone-column=COL` | column of phone numbers (default C) |
@@ -101,7 +101,7 @@ email.
 | `--twilio-sid=AC…` | Twilio account SID; the auth token comes from `TWILIO_AUTH_TOKEN` |
 | `--twilio-from=MG…` | Twilio messaging service SID, or a `+1…` Twilio number. Texting is off unless both of these are given, and anyone asking for Text then gets email instead |
 | `--alert-email=ADDRESS` | email this address about failures — sends that fail, tabs that cannot be read, status-tab writes that fail. A problem is held for one cycle first, so anything that clears itself ten minutes later is never mentioned. At most one message a day, listing everything since the last one. The day is recorded in the sent log, so a restart cannot repeat it |
-| `--alert-text=PHONE` | also text a short failure summary to this number, once a day, on the same problems as `--alert-email`. Needs `--twilio-sid` and `--twilio-from`. Email and text are independent: give either, both or neither |
+| `--alert-text=PHONE` | also text a short failure summary to this number, once a day, on the same problems as `--alert-email`. Needs `--twilio-sid` and `--twilio-from`. Email and text are independent: give either, both or neither. When neither `--alert-email` nor `--alert-text` is given, the failure report is emailed to the first person on each tab instead |
 | `--heartbeat=DAYS` | every DAYS days, email the alert address to say the program is still running, with what it is watching. Needs `--alert-email`. Silence then means something is wrong, not merely that nothing failed |
 | `--notify-start` | email the alert address every time the program starts, including after a reboot or power cut |
 | `--responses=URL` | the form's responses sheet. Each cycle the latest answer per email address sets that volunteer's Notification Preference and Consent in the schedule. Needs Email, Notification Preference and Consent headings in it |

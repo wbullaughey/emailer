@@ -1,0 +1,6 @@
+Text Message Notices
+Notices can not be sent by text, email or both. The Notification Preference column in the schedule indicates how you want notifications.
+Feel free to change your Notification Preference any time.
+I you want a notification by text you need to check the consent column.
+Thanks, Wayne
+

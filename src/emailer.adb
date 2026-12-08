@@ -79,8 +79,10 @@ procedure Emailer is
       Say ("  --notify-start     email it every time the program starts");
       Say ("  --status-tab=NAME  tab to record the date of the last email"
            & " sent for each schedule tab");
-      Say ("  --unassigned=FILE  template for telling the first person on a"
-           & " tab that nobody is scheduled for its next date");
+      Say ("  --unassigned=FILE  template for telling the alert recipients"
+           & " (--alert-email and --alert-text), or the first person on the"
+           & " tab if neither is set, that nobody is scheduled for a tab's"
+           & " next date");
       Say ("  --unassigned-early=DAYS:FILE");
       Say ("                     an earlier warning about the same empty"
            & " date, DAYS ahead");
@@ -179,8 +181,9 @@ procedure Emailer is
    Tab_Specs : Text_Vectors.Vector;   --  as typed on the command line
    Tabs      : Tab_Vectors.Vector;
 
-   --  Message sent to the first person on a tab when the next date on that
-   --  tab has nobody scheduled for it. Off unless --unassigned names a file.
+   --  Message sent to the alert recipients -- or the first person on the tab
+   --  when no alert is set -- when the next date on a tab has nobody scheduled
+   --  for it. Off unless --unassigned names a file.
    Unassigned     : Message_Set;
    Has_Unassigned : Boolean := False;
 
@@ -702,14 +705,18 @@ procedure Emailer is
    --  One report a day, listing what has gone wrong since the last one.
    --  The sent log remembers the day, so a restart cannot repeat it.
    procedure Report_Problems (Book : Google_Sheets.Spreadsheet) is
-      Today     : constant String :=
+      use Google_Sheets;
+      Today      : constant String :=
         Schedule_Dates.Iso_Image (Schedule_Dates.Today);
-      Id        : constant String := Google_Sheets.Spreadsheet_Id (Book);
-      Email_Key : constant String := Id & "|alert|" & Today;
-      Text_Key  : constant String := Id & "|alert-text|" & Today;
-      Lines     : Unbounded_String;
-      Count     : constant Natural := Natural (Problems.Length);
-      Noun      : constant String :=
+      Id         : constant String := Spreadsheet_Id (Book);
+      Email_Key  : constant String := Id & "|alert|" & Today;
+      Text_Key   : constant String := Id & "|alert-text|" & Today;
+      Have_Alert : constant Boolean :=
+        Alert_Address /= Null_Unbounded_String
+        or else Alert_Phone /= Null_Unbounded_String;
+      Lines      : Unbounded_String;
+      Count      : constant Natural := Natural (Problems.Length);
+      Noun       : constant String :=
         (if Count = 1 then " problem" else " problems");
    begin
       if Count = 0 or else Dry_Run then
@@ -720,71 +727,121 @@ procedure Emailer is
          Append (Lines, "  " & To_String (Item.Text) & ASCII.LF);
       end loop;
 
-      --  Email and text each carry their own day key, so a failure on one
-      --  channel retries on the next cycle without re-sending the other.
-      if Alert_Address /= Null_Unbounded_String
-        and then not Sent.Contains (Email_Key)
-      then
+      declare
+         Subject   : constant String :=
+           "emailer:" & Natural'Image (Count) & Noun & " on " & Today;
+         Body_Text : constant String :=
+           "The schedule emailer ran into" & Natural'Image (Count) & Noun
+           & " today:" & ASCII.LF & ASCII.LF & To_String (Lines) & ASCII.LF
+           & "Each of these was still failing ten minutes after it first"
+           & " appeared, so none of them is a passing hiccup." & ASCII.LF
+           & "The program keeps trying every 10 minutes." & ASCII.LF
+           & "The full log is ~/.emailer/emailer.out on the Mac." & ASCII.LF;
+         All_Sent  : Boolean := True;   --  every recipient reported this cycle
+
+         --  Email the report to one address, once a day (Key remembers it).
+         procedure Email_Report (To_Name, To_Address, Key : String) is
          begin
+            if Sent.Contains (Key) then
+               return;
+            end if;
             Gmail_Smtp.Send
               (From_Address => To_String (Return_Address),
                App_Password => To_String (App_Password),
-               To_Name      => "",
-               To_Address   => To_String (Alert_Address),
-               Subject      => "emailer:" & Natural'Image (Count) & Noun
-                               & " on " & Today,
-               Body_Text    =>
-                 "The schedule emailer ran into" & Natural'Image (Count)
-                 & Noun & " today:"
-                 & ASCII.LF & ASCII.LF & To_String (Lines) & ASCII.LF
-                 & "Each of these was still failing ten minutes after it"
-                 & " first appeared, so none of them is a passing hiccup."
-                 & ASCII.LF
-                 & "The program keeps trying every 10 minutes." & ASCII.LF
-                 & "The full log is ~/.emailer/emailer.out on the Mac."
-                 & ASCII.LF);
-            Sent.Add (Email_Key);
+               To_Name      => To_Name,
+               To_Address   => To_Address,
+               Subject      => Subject,
+               Body_Text    => Body_Text);
+            Sent.Add (Key);
             Log ("reported" & Natural'Image (Count) & " problems to "
-                 & To_String (Alert_Address));
+                 & To_Address);
          exception
             when E : others =>
-               Log ("could not email the problem report: "
-                    & Exception_Message (E));
-         end;
-      end if;
+               All_Sent := False;
+               Log ("could not email the problem report to " & To_Address
+                    & ": " & Exception_Message (E));
+         end Email_Report;
+      begin
+         if Have_Alert then
+            --  Email and text each carry their own day key, so a failure on
+            --  one channel retries next cycle without re-sending the other.
+            if Alert_Address /= Null_Unbounded_String then
+               Email_Report ("", To_String (Alert_Address), Email_Key);
+            end if;
+            if Alert_Phone /= Null_Unbounded_String
+              and then not Sent.Contains (Text_Key)
+            then
+               begin
+                  Twilio_Sms.Send
+                    (Account_Sid => To_String (Twilio_Sid),
+                     Auth_Token  => To_String (Twilio_Token),
+                     Sender      => To_String (Twilio_Sender),
+                     To_Number   => To_String (Alert_Phone),
+                     Message     =>
+                       "emailer:" & Natural'Image (Count) & Noun & " on "
+                       & Today & ":" & ASCII.LF & To_String (Lines)
+                       & "Still failing after 10 minutes. See the log on"
+                       & " the Mac.");
+                  Sent.Add (Text_Key);
+                  Log ("texted" & Natural'Image (Count) & " problems to "
+                       & To_String (Alert_Phone));
+               exception
+                  when E : others =>
+                     All_Sent := False;
+                     Log ("could not text the problem report: "
+                          & Exception_Message (E));
+               end;
+            end if;
+         else
+            --  No --alert-email or --alert-text: email the first person on
+            --  each tab instead, so problems still reach someone.
+            declare
+               Told : Text_Sets.Set;
+            begin
+               for Setting of Tabs loop
+                  declare
+                     Wanted   : constant String := To_String (Setting.Name);
+                     Schedule : constant Sheet :=
+                       Open (Book, (if Wanted = "" then Url_Tab_Name (Book)
+                                    else Wanted));
+                     Data     : constant Grid :=
+                       Read_All (Schedule, Unformatted);
+                  begin
+                     for Row in 1 .. Data.Row_Count loop
+                        declare
+                           Address : constant String :=
+                             Trim (Data.Cell (Row, Email_Column));
+                           Lower   : constant String :=
+                             Ada.Characters.Handling.To_Lower (Address);
+                        begin
+                           if Looks_Like_Address (Address) then
+                              if not Told.Contains (Lower) then
+                                 Told.Insert (Lower);
+                                 Email_Report
+                                   (Trim (Data.Cell (Row, Name_Column)),
+                                    Address,
+                                    Id & "|alert|" & Lower & "|" & Today);
+                              end if;
+                              exit;   --  only the first person on the tab
+                           end if;
+                        end;
+                     end loop;
+                  exception
+                     when E : others =>
+                        All_Sent := False;
+                        Log ((if Wanted = "" then "" else Wanted & ": ")
+                             & Exception_Message (E));
+                  end;
+               end loop;
+            end;
+         end if;
 
-      if Alert_Phone /= Null_Unbounded_String
-        and then not Sent.Contains (Text_Key)
-      then
-         begin
-            Twilio_Sms.Send
-              (Account_Sid => To_String (Twilio_Sid),
-               Auth_Token  => To_String (Twilio_Token),
-               Sender      => To_String (Twilio_Sender),
-               To_Number   => To_String (Alert_Phone),
-               Message     =>
-                 "emailer:" & Natural'Image (Count) & Noun & " on " & Today
-                 & ":" & ASCII.LF & To_String (Lines)
-                 & "Still failing after 10 minutes. See the log on the Mac.");
-            Sent.Add (Text_Key);
-            Log ("texted" & Natural'Image (Count) & " problems to "
-                 & To_String (Alert_Phone));
-         exception
-            when E : others =>
-               Log ("could not text the problem report: "
-                    & Exception_Message (E));
-         end;
-      end if;
-
-      --  Clear only once every channel in use has reported, so an unsent
-      --  channel keeps the problems to try again next cycle.
-      if (Alert_Address = Null_Unbounded_String
-          or else Sent.Contains (Email_Key))
-        and then (Alert_Phone = Null_Unbounded_String
-                  or else Sent.Contains (Text_Key))
-      then
-         Problems.Clear;
-      end if;
+         --  Clear only once everyone has reported, so an unsent recipient
+         --  keeps the problems to try again next cycle.
+         if All_Sent then
+            Problems.Clear;
+         end if;
+      end;
    end Report_Problems;
 
    --  What both the start notice and the weekly note say.
@@ -1553,9 +1610,9 @@ procedure Emailer is
          end;
       end loop;
 
-      --  Nobody signed up for the tab's next date: tell the first person
-      --  listed there. Twice, if --unassigned-early is in use: once well
-      --  ahead, and again at the reminders' own lead time.
+      --  Nobody signed up for the tab's next date: warn everyone on the tab
+      --  early (--unassigned-early), and at the reminders' own lead time tell
+      --  the alert recipients (--unassigned).
       if (Has_Unassigned or else Has_Early) and then not People.Is_Empty then
          declare
             Widest    : Natural := 0;
@@ -1691,7 +1748,9 @@ procedure Emailer is
 
             if Found and then not Taken.Contains (Next_Date) then
                --  The early warning goes to everyone on the tab, so anybody
-               --  can take the date; the final one only to the first person.
+               --  can take the date; the final notice goes to the alert
+               --  recipients (--alert-email and --alert-text), or the first
+               --  person on the tab when neither alert is set.
                if Has_Early then
                   for I in 1 .. People.Last_Index loop
                      Notify (People (I), I = 1, Early, Early_Days, Days_Before,
@@ -1699,8 +1758,89 @@ procedure Emailer is
                   end loop;
                end if;
                if Has_Unassigned then
-                  Notify (People.First_Element, True, Unassigned, Days_Before,
-                          -1, "unassigned");
+                  declare
+                     Have_Alert : constant Boolean :=
+                       Alert_Address /= Null_Unbounded_String
+                       or else Alert_Phone /= Null_Unbounded_String;
+                     Send_Day : constant Schedule_Dates.Day_Number :=
+                       (if Dry_Run
+                        then Schedule_Dates.Day_Number'Max
+                               (Today, Next_Date - Lead)
+                        else Today);
+                     Days_Until : constant Schedule_Dates.Day_Number :=
+                       Next_Date - Send_Day;
+                     Base : constant String :=
+                       Spreadsheet_Id (Book) & "|" & Tab & "|unassigned|"
+                       & Schedule_Dates.Iso_Image (Next_Date);
+                     Who  : constant Person :=
+                       (Name      => Null_Unbounded_String,
+                        Address   => Alert_Address,
+                        Phone     => Alert_Phone,
+                        Prefers   => Null_Unbounded_String,
+                        Consented => True,
+                        Row       => 1,
+                        Date      => Next_Date,
+                        Has_Date  => True);
+                     Need_Email : constant Boolean :=
+                       Alert_Address /= Null_Unbounded_String
+                       and then not Sent.Contains (Base);
+                     Need_Text  : constant Boolean :=
+                       Alert_Phone /= Null_Unbounded_String
+                       and then not Sent.Contains (Base & "|text");
+                  begin
+                     if not Have_Alert then
+                        --  No alert recipient: fall back to the first person
+                        --  on the tab, by their own preference.
+                        Notify (People.First_Element, True, Unassigned,
+                                Days_Before, -1, "unassigned");
+                     else
+                        if Days_Until <= Lead
+                          and then (Need_Email or Need_Text)
+                        then
+                           Log (Tab & ": nobody is scheduled for "
+                                & Schedule_Dates.Long_Image (Next_Date));
+                        end if;
+                        if Days_Until <= Lead and then Need_Email then
+                           begin
+                              Send_Reminder (Tab, Unassigned, Who, By_Email,
+                                             Next_Date, Send_Day);
+                              if not Dry_Run then
+                                 Sent.Add (Base);
+                              end if;
+                              Sent_Count := Sent_Count + 1;
+                           exception
+                              when E : Gmail_Smtp.Send_Error =>
+                                 Failed := Failed + 1;
+                                 Log (Tab & ": could not alert "
+                                      & To_String (Alert_Address) & ": "
+                                      & Exception_Message (E));
+                                 Note_Problem (Tab & ": could not alert "
+                                      & To_String (Alert_Address) & ": "
+                                      & Exception_Message (E));
+                           end;
+                        end if;
+                        if Days_Until <= Lead and then Need_Text then
+                           begin
+                              Send_Reminder (Tab, Unassigned, Who, By_Text,
+                                             Next_Date, Send_Day);
+                              if not Dry_Run then
+                                 Sent.Add (Base & "|text");
+                              end if;
+                              Sent_Count := Sent_Count + 1;
+                           exception
+                              when E : Twilio_Sms.Sms_Error
+                                     | Twilio_Sms.Sms_Unavailable =>
+                                 Failed := Failed + 1;
+                                 Log (Tab & ": could not alert "
+                                      & To_String (Alert_Phone) & ": "
+                                      & Exception_Message (E));
+                                 Note_Problem (Tab & ": could not alert "
+                                      & To_String (Alert_Phone) & ": "
+                                      & Exception_Message (E));
+                           end;
+                        end if;
+                     end if;
+                  end;
                end if;
             end if;
          end;
