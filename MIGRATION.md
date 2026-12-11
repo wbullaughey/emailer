@@ -103,28 +103,29 @@ These name volunteers' phone numbers, so they are kept out of the repo:
 
 The `unassigned_*.txt` templates **are** in git, so they arrive with the clone.
 
-## 5. Fix the absolute paths if needed
+## 5. Install and start
 
-`local.emailer.daemon.plist` and `local.emailer.agent.plist` hardcode
-`/Users/wayne/Project/git/alr/single-emailer` and `/Users/wayne`. If the new
-machine's username or clone path differs, edit those strings in whichever
-plist you install.
-
-## 6. Install and start
+The plists are templates (`local.emailer.daemon.plist.in`,
+`local.emailer.agent.plist.in`); the install scripts fill in this machine's
+path, home and user name, so there is nothing to edit by hand whatever the
+clone location or username.
 
 Boot daemon (starts with nobody logged in; see README "Running at boot"):
 
 ```
-sudo cp local.emailer.daemon.plist /Library/LaunchDaemons/local.emailer.plist
-sudo chown root:wheel /Library/LaunchDaemons/local.emailer.plist
-sudo chmod 644 /Library/LaunchDaemons/local.emailer.plist
-sudo launchctl bootstrap system /Library/LaunchDaemons/local.emailer.plist
+./install-daemon.sh         # asks for your password
 ```
 
 If FileVault is on, a daemon cannot start before login; use the launch agent
-instead: `./launch_mailer.sh` (installs `local.emailer.agent.plist`).
+instead, which runs when you log in and can read the Keychain:
 
-## 7. Verify
+```
+./launch_mailer.sh
+```
+
+Use one or the other, not both, or everything is sent twice.
+
+## 6. Verify
 
 ```
 pgrep -fl bin/emailer                 # one process, launched from this dir

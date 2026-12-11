@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Starts emailer at boot, with nobody logged in, and restarts it if it
-     stops. Runs as wayne so its files stay owned by wayne. Install into
-     /Library/LaunchDaemons (root-owned, mode 644) - see README. -->
+<!-- Template for the boot daemon: starts emailer at boot, with nobody logged
+     in, and restarts it if it stops. The @EMAILER_*@ placeholders are filled
+     in from the repo's own location by install-daemon.sh, which installs the
+     result into /Library/LaunchDaemons - see README. launchd does not expand
+     ~ or $HOME in these paths, which is why they are substituted at install
+     time. Do not copy this template directly; it is not a valid plist. -->
 <plist version="1.0">
 <dict>
    <key>Label</key>
@@ -10,16 +13,16 @@
    <key>ProgramArguments</key>
    <array>
       <string>/bin/zsh</string>
-      <string>/Users/wayne/Project/git/alr/single-emailer/run-emailer.sh</string>
+      <string>@EMAILER_DIR@/run-emailer.sh</string>
    </array>
    <key>UserName</key>
-   <string>wayne</string>
+   <string>@EMAILER_USER@</string>
    <key>WorkingDirectory</key>
-   <string>/Users/wayne/Project/git/alr/single-emailer</string>
+   <string>@EMAILER_DIR@</string>
    <key>EnvironmentVariables</key>
    <dict>
       <key>HOME</key>
-      <string>/Users/wayne</string>
+      <string>@EMAILER_HOME@</string>
       <key>PATH</key>
       <string>/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin</string>
    </dict>
@@ -30,8 +33,8 @@
    <key>ThrottleInterval</key>
    <integer>60</integer>
    <key>StandardOutPath</key>
-   <string>/Users/wayne/.emailer/emailer.out</string>
+   <string>@EMAILER_HOME@/.emailer/emailer.out</string>
    <key>StandardErrorPath</key>
-   <string>/Users/wayne/.emailer/emailer.out</string>
+   <string>@EMAILER_HOME@/.emailer/emailer.out</string>
 </dict>
 </plist>

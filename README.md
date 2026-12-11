@@ -140,15 +140,19 @@ never appear in `ps`.
 ## Running at boot
 
 The program runs as a launch daemon, so it starts at boot with nobody logged
-in and restarts if it stops. `local.emailer.daemon.plist` in this directory is
-the source; install it once:
+in and restarts if it stops. Install it once with:
 
 ```
-sudo cp local.emailer.daemon.plist /Library/LaunchDaemons/local.emailer.plist
-sudo chown root:wheel /Library/LaunchDaemons/local.emailer.plist
-sudo chmod 644 /Library/LaunchDaemons/local.emailer.plist
-sudo launchctl bootstrap system /Library/LaunchDaemons/local.emailer.plist
+./install-daemon.sh         # asks for your password
 ```
+
+`install-daemon.sh` fills the `@EMAILER_*@` placeholders in
+`local.emailer.daemon.plist.in` with this repo's own path, your home and your
+user name, writes the result to `/Library/LaunchDaemons/local.emailer.plist`
+(root-owned, mode 644) and loads it. Because the path comes from wherever the
+repo is checked out, the same files work on any machine without editing.
+launchd does not expand `~` or `$HOME` in a plist, which is why the template is
+substituted at install time rather than shipped as a finished plist.
 
 After changing the program, a template or `run-emailer.sh`:
 
@@ -168,8 +172,9 @@ reads the Gmail password and Twilio token from `~/.emailer/gmail_app_password`
 and `~/.emailer/twilio_auth_token` (mode 600) when the Keychain is
 unavailable. On a Mac with FileVault on, a daemon cannot start before login at
 all; use a launch agent in `~/Library/LaunchAgents` instead, which starts when
-you log in and can read the Keychain. `local.emailer.agent.plist` in this
-directory is the source for that; `launch_mailer.sh` installs and loads it:
+you log in and can read the Keychain. `local.emailer.agent.plist.in` in this
+directory is the template for that; `launch_mailer.sh` fills in its paths the
+same way and installs and loads it:
 
 ```
 ./launch_mailer.sh
