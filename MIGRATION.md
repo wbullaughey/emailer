@@ -132,4 +132,14 @@ tail -20 ~/.emailer/emailer.out       # "emailer process started", tabs checked
 ```
 
 The status tab in the spreadsheet should also update within a minute or two,
-and you should get the start-up notice email.
+and you should get the start-up notice email. When `--alert-text` and Twilio
+are configured, the emailer also texts the start-up notice right after the
+email, so the log shows both and the alert phone gets a message:
+
+```
+sent the startup note to <alert-email>
+texted the startup note to +1<alert-phone>
+```
+
+That text is also the quickest end-to-end check that the Twilio token and
+sender are working.
