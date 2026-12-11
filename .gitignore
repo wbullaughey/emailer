@@ -33,11 +33,14 @@ test/
 # Editor and OS clutter
 .DS_Store
 **/.DS_Store
-slickedit/
 *.vpwhistuxml
 *.vtg
 *.vpj
 *.vpw
+# Keep the SlickEdit directory, tracking only the project/workspace files
+slickedit/*
+!slickedit/emailer.vpj
+!slickedit/emailer.vpw
 
 # One-off --tell message, kept on the Mac only.
 tell.txt
