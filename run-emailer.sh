@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Runs emailer in the foreground for launchd (see local.emailer.plist).
+# Runs emailer in the foreground for launchd (see local.emailer.daemon.plist).
 # The Gmail app password comes from the login Keychain, stored with:
 #   security add-generic-password -s emailer-gmail -a wayne-bu@ucwc-pa.org -w
 cd "$(dirname "$0")" || exit 1
