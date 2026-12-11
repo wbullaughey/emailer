@@ -933,6 +933,31 @@ procedure Emailer is
                  & " includes after a reboot or a power cut." & ASCII.LF);
       Start_Notice_Owed := False;
       Log ("sent the startup note to " & To_String (Alert_Address));
+
+      --  Follow the email with a text, so a restart is noticed even by
+      --  someone not watching email. The email has already gone, so a
+      --  texting failure only logs rather than re-sending the note.
+      if Alert_Phone /= Null_Unbounded_String
+        and then Twilio_Sid /= Null_Unbounded_String
+        and then Twilio_Sender /= Null_Unbounded_String
+      then
+         begin
+            Twilio_Sms.Send
+              (Account_Sid => To_String (Twilio_Sid),
+               Auth_Token  => To_String (Twilio_Token),
+               Sender      => To_String (Twilio_Sender),
+               To_Number   => To_String (Alert_Phone),
+               Message     =>
+                 "The schedule emailer started on the Mac. This text goes"
+                 & " out every time it starts, including after a reboot or"
+                 & " power cut.");
+            Log ("texted the startup note to " & To_String (Alert_Phone));
+         exception
+            when E : others =>
+               Log ("could not text the startup note: "
+                    & Exception_Message (E));
+         end;
+      end if;
    exception
       when E : others =>
          Log ("could not send the startup note yet, will try again: "
