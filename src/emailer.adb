@@ -46,55 +46,61 @@ procedure Emailer is
          Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error, Line);
       end Say;
    begin
-      Say ("usage: emailer URL NAME_COLUMN EMAIL_COLUMN FIRST_DATE_COLUMN"
-           & " DAYS_BEFORE RETURN_ADDRESS [TEMPLATE_FILE] [options]");
+      Say ("usage: emailer SCHEDULER_URL [options]");
       Say ("");
-      Say ("  URL                the Google Sheet (its gid= picks the tab)");
+      Say ("SCHEDULER_URL is a Google Sheet whose first tab holds the"
+           & " settings as rows: column A the option name, column B its"
+           & " value, and columns C and D the further fields of options that"
+           & " have them. The options (blank-value rows are ignored) are:");
+      Say ("");
+      Say ("  URL                the schedule Google Sheet (its gid= picks"
+           & " the tab)");
       Say ("  NAME_COLUMN        column of recipient names, e.g. A or 1");
-      Say ("  EMAIL_COLUMN       column of email addresses");
+      Say ("  EMAILER_COLUMN     column of email addresses");
       Say ("  FIRST_DATE_COLUMN  first column of dates; later columns"
            & " count too");
       Say ("  DAYS_BEFORE        days before each date to send the email");
       Say ("  RETURN_ADDRESS     Gmail address the email is sent from");
-      Say ("  TEMPLATE_FILE      optional subject and body template");
-      Say ("");
-      Say ("  --tab=NAME         a tab to watch; repeat for several tabs"
-           & " (default: the tab in the URL)");
-      Say ("  --tab=NAME:FILE    the same, with its own template file");
-      Say ("  --phone-column=COL  column of phone numbers (default C)");
-      Say ("  --consent-column=COL column holding Yes once a volunteer has"
-           & " ticked the text consent box (default E)");
-      Say ("  --responses=URL    the form responses sheet; its Notification"
-           & " Preference and Consent are copied into the schedule");
-      Say ("  --prefer-column=COL column saying Email, Text or Both"
+      Say ("  TEMPLATE_FILE      optional email template in B, text template"
+           & " in C");
+      Say ("  TAB                a tab to watch (B); its email template (C)"
+           & " and text template (D) are optional. Repeat for several tabs");
+      Say ("  PHONE_COLUMN       column of phone numbers (default C)");
+      Say ("  CONSENT_COLUMN     column holding Yes once a volunteer ticks"
+           & " the text consent box (default E)");
+      Say ("  PREFER_COLUMN      column saying Email, Text or Both"
            & " (default D)");
-      Say ("  --twilio-sid=AC...  Twilio account, with TWILIO_AUTH_TOKEN set");
-      Say ("  --twilio-from=MG... Twilio messaging service or phone number");
-      Say ("  --alert-email=ADDR email this address about failures, at most"
+      Say ("  RESPONSES          the form responses sheet; its Notification"
+           & " Preference and Consent are copied into the schedule");
+      Say ("  SIGNUP_URL         the public sign-up form, named to people"
+           & " asked to redo it");
+      Say ("  TWILIO_SID         Twilio account, with TWILIO_AUTH_TOKEN set");
+      Say ("  TWILIO_FROM        Twilio messaging service or phone number");
+      Say ("  ALERT_EMAIL        email this address about failures, at most"
            & " one message a day");
-      Say ("  --alert-text=PHONE also text this number about failures; needs"
-           & " --twilio-sid and --twilio-from");
-      Say ("  --heartbeat=DAYS   also email it every DAYS days to say the"
-           & " program is still running");
-      Say ("  --notify-start     email it every time the program starts");
-      Say ("  --status-tab=NAME  tab to record the date of the last email"
-           & " sent for each schedule tab");
-      Say ("  --unassigned=FILE  template for telling the alert recipients"
-           & " (--alert-email and --alert-text), or the first person on the"
-           & " tab if neither is set, that nobody is scheduled for a tab's"
+      Say ("  ALERT_TEXT         also text this number about failures; needs"
+           & " TWILIO_SID and TWILIO_FROM");
+      Say ("  HEARTBEAT          also email ALERT_EMAIL every this many days"
+           & " to say the program is still running");
+      Say ("  NOTIFY_START       TRUE to email ALERT_EMAIL on every start");
+      Say ("  STATUS_TAB         tab to record when each schedule tab was"
+           & " last checked");
+      Say ("  UNASSIGNED         email template (B) and text template (C) for"
+           & " telling the alert recipients, or the first person on the tab"
+           & " if neither alert is set, that nobody is scheduled for a tab's"
            & " next date");
-      Say ("  --unassigned-early=DAYS:FILE");
-      Say ("                     an earlier warning about the same empty"
-           & " date, DAYS ahead");
+      Say ("  UNASSIGNED_EARLY   an earlier warning about the same empty"
+           & " date: days ahead (B), email template (C), text template (D)");
+      Say ("");
+      Say ("options on the command line control how this run behaves:");
       Say ("  --dry-run          show each person's next email as it will be"
            & " sent, send nothing");
       Say ("  --once             check the schedule once, then exit");
       Say ("  --tell             read a subject line then message lines (up to"
            & " a blank line) from standard input, send it once to everyone"
-           & " on the tabs, then exit; needs only the URL and a return"
-           & " address");
-      Say ("  --from=ADDRESS     return address for --tell, instead of the"
-           & " positional one");
+           & " on the tabs, then exit");
+      Say ("  --from=ADDRESS     return address for --tell, overriding"
+           & " RETURN_ADDRESS");
       Say ("  --interval=MIN     minutes between checks (default 10)");
       Say ("  --fast=SECONDS     seconds between checks, instead of --interval"
            & "; handy for testing");
@@ -155,30 +161,35 @@ procedure Emailer is
       Template : Message_Set;
    end record;
 
-   --  "email.txt" or "email.txt:text.txt".
-   function Load_Messages (Spec : String) return Message_Set is
-      Colon : constant Natural := Ada.Strings.Fixed.Index (Spec, ":");
+   --  The templates from an option's file columns: the email template alone,
+   --  or an email template and a separate, shorter text template.
+   function Messages_From
+     (Email_File, Text_File : String) return Message_Set is
    begin
-      if Colon = 0 then
-         return (Email_Text => Reminder_Text.Load (Spec), others => <>);
+      if Text_File = "" then
+         return (Email_Text => Reminder_Text.Load (Email_File), others => <>);
       end if;
-      return (Email_Text =>
-                Reminder_Text.Load (Spec (Spec'First .. Colon - 1)),
-              Text_Text  => Reminder_Text.Load (Spec (Colon + 1 .. Spec'Last)),
+      return (Email_Text => Reminder_Text.Load (Email_File),
+              Text_Text  => Reminder_Text.Load (Text_File),
               Has_Text   => True);
-   end Load_Messages;
+   end Messages_From;
 
    Template       : Message_Set :=
      (Email_Text => Reminder_Text.Default_Template, others => <>);
 
-   --  Each tab watched, with the template its reminders use. An empty Name
-   --  means the tab the URL points at.
+   --  Each tab watched, with the template files its reminders use. An empty
+   --  Name means the tab the schedule URL points at; empty file names mean
+   --  the default Template.
+   type Tab_Spec is record
+      Name       : Unbounded_String;
+      Email_File : Unbounded_String;
+      Text_File  : Unbounded_String;
+   end record;
 
-   package Text_Vectors is
-     new Ada.Containers.Vectors (Positive, Unbounded_String);
+   package Spec_Vectors is new Ada.Containers.Vectors (Positive, Tab_Spec);
    package Tab_Vectors is new Ada.Containers.Vectors (Positive, Tab_Setting);
 
-   Tab_Specs : Text_Vectors.Vector;   --  as typed on the command line
+   Tab_Specs : Spec_Vectors.Vector;   --  from the TAB rows of the sheet
    Tabs      : Tab_Vectors.Vector;
 
    --  Message sent to the alert recipients -- or the first person on the tab
@@ -243,13 +254,114 @@ procedure Emailer is
    --  --tell. Empty unless the option was used.
    From_Option    : Unbounded_String;
 
-   procedure Parse_Command_Line is
-      Positional : array (1 .. 7) of Unbounded_String;
-      Count      : Natural := 0;
-
-      function Arg (N : Positive) return String is
-        (To_String (Positional (N)));
+   --  Apply one option row from the Scheduler sheet: column A names the
+   --  option (the former command-line parameters, in capitals), and the
+   --  following columns give its value. Most options use only Value (column
+   --  B); options with several fields take the extra columns Field2 (C) and
+   --  Field3 (D). A row with a blank value is ignored.
+   procedure Apply_Option (Name, Value, Field2, Field3 : String) is
+      use Google_Sheets;
    begin
+      if Value = "" then
+         return;
+      elsif Name = "URL" then
+         Url := To_Unbounded_String (Value);
+      elsif Name = "NAME_COLUMN" then
+         Name_Column := To_Column_Number (Value);
+      elsif Name = "EMAILER_COLUMN" then
+         Email_Column := To_Column_Number (Value);
+      elsif Name = "FIRST_DATE_COLUMN" then
+         Date_Column := To_Column_Number (Value);
+      elsif Name = "DAYS_BEFORE" then
+         begin
+            Days_Before := Natural'Value (Value);
+         exception
+            when Constraint_Error =>
+               raise Usage_Error with
+                 "DAYS_BEFORE must be a whole number of days, not """
+                 & Value & """";
+         end;
+      elsif Name = "RETURN_ADDRESS" then
+         Return_Address := To_Unbounded_String (Value);
+      elsif Name = "TEMPLATE_FILE" then
+         Template := Messages_From (Value, Field2);
+      elsif Name = "TAB" then
+         Tab_Specs.Append
+           (Tab_Spec'(Name       => To_Unbounded_String (Value),
+                      Email_File => To_Unbounded_String (Field2),
+                      Text_File  => To_Unbounded_String (Field3)));
+      elsif Name = "PHONE_COLUMN" then
+         Phone_Column := To_Column_Number (Value);
+      elsif Name = "CONSENT_COLUMN" then
+         Consent_Column := To_Column_Number (Value);
+      elsif Name = "PREFER_COLUMN" then
+         Prefer_Column := To_Column_Number (Value);
+      elsif Name = "RESPONSES" then
+         Responses_Url := To_Unbounded_String (Value);
+      elsif Name = "SIGNUP_URL" then
+         Signup_Url := To_Unbounded_String (Value);
+      elsif Name = "TWILIO_SID" then
+         Twilio_Sid := To_Unbounded_String (Value);
+      elsif Name = "TWILIO_FROM" then
+         Twilio_Sender := To_Unbounded_String (Value);
+      elsif Name = "ALERT_EMAIL" then
+         if not Looks_Like_Address (Value) then
+            raise Usage_Error with
+              "ALERT_EMAIL needs an email address, not """ & Value & """";
+         end if;
+         Alert_Address := To_Unbounded_String (Value);
+      elsif Name = "ALERT_TEXT" then
+         declare
+            Number : constant String := Twilio_Sms.To_E164 (Value);
+         begin
+            if Number = "" then
+               raise Usage_Error with
+                 "ALERT_TEXT needs a phone number, not """ & Value & """";
+            end if;
+            Alert_Phone := To_Unbounded_String (Number);
+         end;
+      elsif Name = "STATUS_TAB" then
+         Status_Tab := To_Unbounded_String (Value);
+      elsif Name = "UNASSIGNED" then
+         Unassigned := Messages_From (Value, Field2);
+         Has_Unassigned := True;
+      elsif Name = "UNASSIGNED_EARLY" then
+         --  Value is the number of days ahead; Field2 and Field3 the
+         --  email and text templates.
+         begin
+            Early_Days := Natural'Value (Value);
+         exception
+            when Constraint_Error =>
+               raise Usage_Error with
+                 "UNASSIGNED_EARLY needs a whole number of days in its"
+                 & " first value, not """ & Value & """";
+         end;
+         Early := Messages_From (Field2, Field3);
+         Has_Early := True;
+      elsif Name = "HEARTBEAT" then
+         begin
+            Heartbeat_Days := Positive'Value (Value);
+         exception
+            when Constraint_Error =>
+               raise Usage_Error with "HEARTBEAT needs a whole number of days";
+         end;
+      elsif Name = "NOTIFY_START" then
+         Notify_Start :=
+           Ada.Characters.Handling.To_Lower (Value) = "true"
+           or else Ada.Characters.Handling.To_Lower (Value) = "yes";
+      else
+         raise Usage_Error with
+           "unknown option in the Scheduler sheet: " & Name;
+      end if;
+   end Apply_Option;
+
+   procedure Parse_Command_Line is
+      Count         : Natural := 0;
+      Scheduler_Url : Unbounded_String;
+   begin
+      --  The command line carries only how this run behaves and the one
+      --  argument naming the Scheduler sheet; every schedule setting is read
+      --  from that sheet's option rows.
       for I in 1 .. Ada.Command_Line.Argument_Count loop
          declare
             A : constant String := Ada.Command_Line.Argument (I);
@@ -289,182 +401,78 @@ procedure Emailer is
                      raise Usage_Error with
                        "--fast needs a whole number of seconds";
                end;
-            elsif Has_Prefix (A, "--tab=") then
-               Tab_Specs.Append
-                 (To_Unbounded_String (After_Prefix (A, "--tab=")));
-            elsif Has_Prefix (A, "--phone-column=") then
-               Phone_Column := Google_Sheets.To_Column_Number
-                 (After_Prefix (A, "--phone-column="));
-            elsif Has_Prefix (A, "--consent-column=") then
-               Consent_Column := Google_Sheets.To_Column_Number
-                 (After_Prefix (A, "--consent-column="));
-            elsif Has_Prefix (A, "--signup-url=") then
-               Signup_Url :=
-                 To_Unbounded_String (After_Prefix (A, "--signup-url="));
-            elsif Has_Prefix (A, "--responses=") then
-               Responses_Url :=
-                 To_Unbounded_String (After_Prefix (A, "--responses="));
-            elsif Has_Prefix (A, "--prefer-column=") then
-               Prefer_Column := Google_Sheets.To_Column_Number
-                 (After_Prefix (A, "--prefer-column="));
-            elsif Has_Prefix (A, "--twilio-sid=") then
-               Twilio_Sid :=
-                 To_Unbounded_String (After_Prefix (A, "--twilio-sid="));
-            elsif Has_Prefix (A, "--twilio-from=") then
-               Twilio_Sender :=
-                 To_Unbounded_String (After_Prefix (A, "--twilio-from="));
-            elsif A = "--notify-start" then
-               Notify_Start := True;
-            elsif Has_Prefix (A, "--heartbeat=") then
-               begin
-                  Heartbeat_Days :=
-                    Positive'Value (After_Prefix (A, "--heartbeat="));
-               exception
-                  when Constraint_Error =>
-                     raise Usage_Error with
-                       "--heartbeat needs a whole number of days";
-               end;
-            elsif Has_Prefix (A, "--alert-email=") then
-               Alert_Address :=
-                 To_Unbounded_String (After_Prefix (A, "--alert-email="));
-               if not Looks_Like_Address (To_String (Alert_Address)) then
-                  raise Usage_Error with
-                    "--alert-email needs an email address, not """
-                    & To_String (Alert_Address) & """";
-               end if;
-            elsif Has_Prefix (A, "--alert-text=") then
-               declare
-                  Raw    : constant String :=
-                    After_Prefix (A, "--alert-text=");
-                  Number : constant String := Twilio_Sms.To_E164 (Raw);
-               begin
-                  if Number = "" then
-                     raise Usage_Error with
-                       "--alert-text needs a phone number, not """
-                       & Raw & """";
-                  end if;
-                  Alert_Phone := To_Unbounded_String (Number);
-               end;
-            elsif Has_Prefix (A, "--status-tab=") then
-               Status_Tab :=
-                 To_Unbounded_String (After_Prefix (A, "--status-tab="));
-            elsif Has_Prefix (A, "--unassigned-early=") then
-               declare
-                  Text  : constant String :=
-                    After_Prefix (A, "--unassigned-early=");
-                  Colon : constant Natural :=
-                    Ada.Strings.Fixed.Index (Text, ":");
-               begin
-                  if Colon = 0 then
-                     raise Usage_Error with
-                       "--unassigned-early needs DAYS:FILE, "
-                       & "as in 10:notice.txt";
-                  end if;
-                  begin
-                     Early_Days :=
-                       Natural'Value (Text (Text'First .. Colon - 1));
-                  exception
-                     when Constraint_Error =>
-                        raise Usage_Error with
-                          "--unassigned-early needs a whole number of days";
-                  end;
-                  Early := Load_Messages (Text (Colon + 1 .. Text'Last));
-                  Has_Early := True;
-               end;
-            elsif Has_Prefix (A, "--unassigned=") then
-               Unassigned := Load_Messages (After_Prefix (A, "--unassigned="));
-               Has_Unassigned := True;
-            elsif Has_Prefix (A, "--log=") then
-               Log_Path := To_Unbounded_String (After_Prefix (A, "--log="));
             elsif Has_Prefix (A, "--from=") then
                From_Option :=
                  To_Unbounded_String (After_Prefix (A, "--from="));
+            elsif Has_Prefix (A, "--log=") then
+               Log_Path := To_Unbounded_String (After_Prefix (A, "--log="));
             elsif A = "-h" or else A = "--help" then
                raise Usage_Error;
             elsif A'Length > 1 and then A (A'First) = '-' then
                raise Usage_Error with "unknown option " & A;
-            elsif Count = Positional'Last then
+            elsif Count = 1 then
                raise Usage_Error with "too many arguments";
             else
                Count := Count + 1;
-               Positional (Count) := To_Unbounded_String (A);
+               Scheduler_Url := To_Unbounded_String (A);
             end if;
          end;
       end loop;
 
       if Count < 1 then
-         raise Usage_Error with "expected the spreadsheet URL";
+         raise Usage_Error with "expected the Scheduler spreadsheet URL";
       end if;
-      Url := Positional (1);
 
-      if Tell then
-         --  --tell needs only the URL and a return address. The columns take
-         --  their defaults (name A, email B, phone C, preference D, consent E,
-         --  the last three still settable with their options); the date column
-         --  and days-before are not used. The return address, needed as the
-         --  Gmail login, comes from --from or the one argument after the URL.
-         Email_Column := Google_Sheets.To_Column_Number ("B");
-         if From_Option /= Null_Unbounded_String then
-            Return_Address := From_Option;
-         elsif Count >= 2 then
-            Return_Address := Positional (2);
-         else
-            raise Usage_Error with
-              "--tell needs a return address, as --from=ADDRESS or the one"
-              & " argument after the URL";
-         end if;
-         if not Looks_Like_Address (To_String (Return_Address)) then
-            raise Usage_Error with
-              "RETURN_ADDRESS is not an email address: """
-              & To_String (Return_Address) & """";
-         end if;
-      else
-         if Count < 6 then
-            raise Usage_Error with "expected at least 6 arguments";
-         end if;
-         Name_Column := Google_Sheets.To_Column_Number (Arg (2));
-         Email_Column := Google_Sheets.To_Column_Number (Arg (3));
-         Date_Column := Google_Sheets.To_Column_Number (Arg (4));
-         begin
-            Days_Before := Natural'Value (Arg (5));
-         exception
-            when Constraint_Error =>
-               raise Usage_Error with
-                 "DAYS_BEFORE must be a whole number of days, not """
-                 & Arg (5) & """";
-         end;
-         Return_Address := Positional (6);
-         if not Looks_Like_Address (Arg (6)) then
-            raise Usage_Error with
-              "RETURN_ADDRESS is not an email address: """ & Arg (6) & """";
-         end if;
-         if Count = 7 then
-            Template := Load_Messages (Arg (7));
-         end if;
+      --  Read the options from the first tab of the Scheduler sheet.
+      declare
+         use Google_Sheets;
+         Book : constant Spreadsheet := Open (To_String (Scheduler_Url));
+         Tab  : constant Sheet := Open (Book, Tab_Name (Book, 1));
+         Data : constant Grid := Read_All (Tab, Formatted);
+      begin
+         for Row in 1 .. Data.Row_Count loop
+            Apply_Option
+              (Name   => Trim (Data.Cell (Row, 1)),
+               Value  => Trim (Data.Cell (Row, 2)),
+               Field2 => Trim (Data.Cell (Row, 3)),
+               Field3 => Trim (Data.Cell (Row, 4)));
+         end loop;
+      end;
+
+      --  --from overrides the sheet's return address, for one-off --tell runs.
+      if From_Option /= Null_Unbounded_String then
+         Return_Address := From_Option;
+      end if;
+
+      if Url = Null_Unbounded_String then
+         raise Usage_Error with "the Scheduler sheet needs a URL row";
+      end if;
+      if not Looks_Like_Address (To_String (Return_Address)) then
+         raise Usage_Error with
+           "RETURN_ADDRESS is not an email address: """
+           & To_String (Return_Address) & """";
       end if;
 
       if Tab_Specs.Is_Empty then
-         --  No --tab given: the tab the URL points at, as before.
+         --  No TAB row: the tab the schedule URL points at, as before.
          Tabs.Append (Tab_Setting'(Name     => Null_Unbounded_String,
                                    Template => Template));
       else
          for Spec of Tab_Specs loop
             declare
-               Text  : constant String := To_String (Spec);
-               Colon : constant Natural :=
-                 Ada.Strings.Fixed.Index (Text, ":");
-               Name  : constant String :=
-                 (if Colon = 0 then Text else Text (Text'First .. Colon - 1));
+               Name : constant String := To_String (Spec.Name);
             begin
                if Name = "" then
-                  raise Usage_Error with "--tab= needs a tab name";
+                  raise Usage_Error with "a TAB row needs a tab name";
                end if;
                Tabs.Append
                  (Tab_Setting'
-                    (Name     => To_Unbounded_String (Name),
+                    (Name     => Spec.Name,
                      Template =>
-                       (if Colon = 0 then Template
-                        else Load_Messages (Text (Colon + 1 .. Text'Last)))));
+                       (if Spec.Email_File = Null_Unbounded_String
+                        then Template
+                        else Messages_From (To_String (Spec.Email_File),
+                                            To_String (Spec.Text_File)))));
             end;
          end loop;
       end if;
@@ -1897,14 +1905,14 @@ begin
         (Trim (Ada.Environment_Variables.Value ("TWILIO_AUTH_TOKEN", "")));
       if Twilio_Token = Null_Unbounded_String and then not Dry_Run then
          raise Usage_Error with
-           "set TWILIO_AUTH_TOKEN (or use --dry-run), since --twilio-sid"
+           "set TWILIO_AUTH_TOKEN (or use --dry-run), since TWILIO_SID"
            & " asks for texting";
       end if;
    elsif Twilio_Sid /= Null_Unbounded_String
      or else Twilio_Sender /= Null_Unbounded_String
    then
       raise Usage_Error with
-        "texting needs both --twilio-sid and --twilio-from";
+        "texting needs both TWILIO_SID and TWILIO_FROM";
    end if;
 
    if Alert_Phone /= Null_Unbounded_String
@@ -1912,7 +1920,7 @@ begin
                or else Twilio_Sender = Null_Unbounded_String)
    then
       raise Usage_Error with
-        "--alert-text needs --twilio-sid and --twilio-from, so it can text";
+        "ALERT_TEXT needs TWILIO_SID and TWILIO_FROM, so it can text";
    end if;
 
    Sent.Open (To_String (Log_Path));
