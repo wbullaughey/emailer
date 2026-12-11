@@ -9,7 +9,7 @@
    <key>ProgramArguments</key>
    <array>
       <string>/bin/zsh</string>
-      <string>/Users/wayne/Project/git/alr/emailer/run-emailer.sh</string>
+      <string>/Users/wayne/Project/git/alr/single-emailer/run-emailer.sh</string>
    </array>
    <key>RunAtLoad</key>
    <true/>
