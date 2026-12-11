@@ -165,7 +165,15 @@ reads the Gmail password and Twilio token from `~/.emailer/gmail_app_password`
 and `~/.emailer/twilio_auth_token` (mode 600) when the Keychain is
 unavailable. On a Mac with FileVault on, a daemon cannot start before login at
 all; use a launch agent in `~/Library/LaunchAgents` instead, which starts when
-you log in and can read the Keychain.
+you log in and can read the Keychain. `local.emailer.agent.plist` in this
+directory is the source for that; `launch_mailer.sh` installs and loads it:
+
+```
+./launch_mailer.sh
+```
+
+Use the agent or the daemon, not both, or two copies will send everything
+twice.
 
 ## Rolling the dates (Apps Script)
 
