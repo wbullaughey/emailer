@@ -154,11 +154,14 @@ After changing the program, a template or `run-emailer.sh`:
 
 ```
 ./restart-emailer.sh        # restarts the daemon and shows the log
+./stop-emailer.sh           # halts the daemon until restarted
 ```
 
-or `sudo launchctl kickstart -k system/local.emailer`. Never start
-`bin/emailer` by hand while the daemon is loaded, or two copies will send
-everything twice.
+or `sudo launchctl kickstart -k system/local.emailer`. `stop-emailer.sh`
+unloads the job (`sudo launchctl bootout system/local.emailer`) rather than
+killing the process, since `KeepAlive` would otherwise restart it. Never start
+or stop `bin/emailer` by hand while the daemon is loaded, or launchd will fight
+you and two copies may send everything twice.
 
 Because the login Keychain is locked before anyone logs in, `run-emailer.sh`
 reads the Gmail password and Twilio token from `~/.emailer/gmail_app_password`
