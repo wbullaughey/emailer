@@ -41,29 +41,58 @@ then:
 build with `./build.sh`, not `alr build` alone. Requires `curl` and `openssl`
 on PATH (macOS has both).
 
-## 3. Copy the secrets (not in git, copy by hand)
+## 3. Set up the secrets (regenerate them here, do not transfer them)
 
-These are gitignored. Move them with scp/AirDrop/USB — never commit them.
+**Never email, message, or commit these secrets, even in a password-protected
+zip.** The safest move is not to transfer the old files at all: generate fresh
+secrets directly on this machine from a browser, and let the old ones be
+retired. That also invalidates anything that may have leaked.
 
-Into the project directory:
-- `service-account.json`
-
-Into `~/.emailer/` (create it; each file mode 600):
-- `gmail_app_password`
-- `twilio_auth_token`
-- `twilio_sid`
-- `twilio_from`
+Create the directory first:
 
 ```
 mkdir -p ~/.emailer && chmod 700 ~/.emailer
-chmod 600 ~/.emailer/gmail_app_password ~/.emailer/twilio_auth_token \
-          ~/.emailer/twilio_sid ~/.emailer/twilio_from
 ```
+
+**Gmail app password** — at https://myaccount.google.com/apppasswords create a
+new app password for the account, then write it here (no spaces needed):
+
+```
+printf '%s' 'NEWAPPPASSWORD' > ~/.emailer/gmail_app_password
+chmod 600 ~/.emailer/gmail_app_password
+```
+
+**Twilio auth token** — in the Twilio Console, rotate/create the token (Account
+> API keys & tokens), then:
+
+```
+printf '%s' 'NEWAUTHTOKEN' > ~/.emailer/twilio_auth_token
+chmod 600 ~/.emailer/twilio_auth_token
+```
+
+**Twilio SID and sender** — these are identifiers, not secrets; read them off
+the Twilio Console and write them in:
+
+```
+printf '%s' 'ACxxxxxxxx' > ~/.emailer/twilio_sid          # Account SID
+printf '%s' 'MGxxxxxxxx' > ~/.emailer/twilio_from          # messaging service SID
+chmod 600 ~/.emailer/twilio_sid ~/.emailer/twilio_from
+```
+
+**`service-account.json`** (project directory) — do not copy the old file. In
+Google Cloud Console → IAM & Admin → Service Accounts → the emailer account →
+Keys → Add key → create a new JSON key, download it on this machine, save it as
+`service-account.json` in the project directory, then delete the old key in the
+console.
 
 Alternatively, instead of the `~/.emailer` files, store the Gmail and Twilio
 secrets in the login Keychain (see `run-emailer.sh` for the
 `security add-generic-password` commands). The `~/.emailer` files exist for
 when the daemon runs before anyone logs in and the Keychain is locked.
+
+If you must move an existing secret between machines rather than regenerate it,
+use AirDrop or a USB drive, or an AES-256 archive (`7z a -p -mhe=on ...`, not
+the default zip) with the password sent over a different channel than the file.
 
 ## 4. Copy the per-tab templates (not in git, copy by hand)
 
