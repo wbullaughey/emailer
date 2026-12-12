@@ -157,7 +157,10 @@ function rollTab_(ss, tabName, preview, report) {
       var lastCol = FIRST_DATE_COL + dates.length - 2;  // after the deletion
       sheet.insertColumnAfter(lastCol);
       copyColumnLook_(sheet, lastCol, lastCol + 1);
-      sheet.getRange(DATE_ROW, lastCol + 1).setValue(newDate);
+      //  A formula counting from the date before it, like the others, so
+      //  the whole row stays in step if the first date is ever changed.
+      sheet.getRange(DATE_ROW, lastCol + 1)
+           .setFormulaR1C1('=R[0]C[-1]+' + step);
       clearChecks_(sheet, lastCol + 1);
       SpreadsheetApp.flush();
       report.push(tabName + ': dropped ' + dropped + ', added '
