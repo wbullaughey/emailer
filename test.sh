@@ -1,9 +1,4 @@
 # sheet URL
-# name column
-# email column
-# first date column,
-# days before
-# return address. Columns can be letters or numbers. It checks the sheet every 10 minutes and runs until killed.
 #
 # The Twilio account SID is read from ~/.emailer/twilio_sid; GitHub treats it as
 # a secret, so it must not be hardcoded here. The MG... sender is hardcoded so

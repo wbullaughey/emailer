@@ -1,80 +1,35 @@
 #!/bin/zsh
-# Runs emailer in the foreground for launchd (see local.emailer.plist).
-# The Gmail app password comes from the login Keychain, stored with:
-#   security add-generic-password -s emailer-gmail -a wayne-bu@ucwc-pa.org -w
+# Runs the emailer for launchd (see restart-emailer.sh), sending for real.
+# URL is the production Scheduler sheet; every other setting comes from its
+# Options tab and those of the schedules it lists.
+URL="https://docs.google.com/spreadsheets/d/1qAvS_qakfQ08PdJmaPS_ox3P97ATR439XHYegjrILG8/edit?gid=2057161984#gid=2057161984"
+
 cd "$(dirname "$0")" || exit 1
+export GOOGLE_APPLICATION_CREDENTIALS="$HOME/.emailer/service-account.json"
 
-export GOOGLE_APPLICATION_CREDENTIALS="$PWD/service-account.json"
-
-# Secrets come from the login Keychain when a person is logged in, and from
-# files in ~/.emailer when this runs as a launch daemon at boot, where the
-# Keychain is still locked. Both files are mode 600.
-secret() {          # secret <keychain-service> <account> <fallback-file>
-   local value
-   value=$(security find-generic-password -s "$1" -a "$2" -w 2> /dev/null)
-   if [ -z "$value" ] && [ -r "$3" ]; then
-      value=$(tr -d '[:space:]' < "$3")
-   fi
-   printf '%s' "$value"
-}
-
+# Secrets come from the login Keychain, or from files in ~/.emailer when this
+# runs at boot, where the Keychain is still locked.
+GMAIL_APP_PASSWORD=$(security find-generic-password -s emailer-gmail \
+                     -a wayne-bu@ucwc-pa.org -w 2> /dev/null)
 if [ -z "$GMAIL_APP_PASSWORD" ]; then
-   GMAIL_APP_PASSWORD=$(secret emailer-gmail wayne-bu@ucwc-pa.org \
-                               "$HOME/.emailer/gmail_app_password")
+   GMAIL_APP_PASSWORD=$(tr -d '[:space:]' < "$HOME/.emailer/gmail_app_password")
 fi
 export GMAIL_APP_PASSWORD
 
-# Texting through Twilio. The account SID lives in ~/.emailer/twilio_sid;
-# GitHub treats it as a secret, so it must not be hardcoded here. The sender
-# is the MG... messaging service SID, set below. The auth token is in the
-# Keychain, or in ~/.emailer/twilio_auth_token for when this runs before
-# anyone logs in:
-#   security add-generic-password -s emailer-twilio -a <ACCOUNT_SID> -w
-file_value() {      # file_value <path>
-   [ -r "$1" ] && tr -d '[:space:]' < "$1"
-}
-TWILIO_SID=$(file_value "$HOME/.emailer/twilio_sid")
-TWILIO_FROM=MGfe2f6bca200d7bd59d0127feebfd7a7e
-TWILIO_ARGS=()
-if [ -n "$TWILIO_SID" ] && [ -n "$TWILIO_FROM" ]; then
-   TWILIO_AUTH_TOKEN=$(secret emailer-twilio "$TWILIO_SID" \
-                              "$HOME/.emailer/twilio_auth_token")
-   export TWILIO_AUTH_TOKEN
-   if [ -z "$TWILIO_AUTH_TOKEN" ]; then
-      echo "$(date '+%Y-%m-%d %H:%M:%S')  no Twilio auth token in the Keychain" \
-           "(service emailer-twilio); texting is off" >&2
-   else
-      TWILIO_ARGS=(--twilio-sid="$TWILIO_SID" --twilio-from="$TWILIO_FROM")
+# The Twilio account SID is read from a file; GitHub treats it as a secret, so
+# it must not be hardcoded here.
+TWILIO_SID=$(tr -d '[:space:]' < "$HOME/.emailer/twilio_sid")
+
+# The auth token comes from the login Keychain, or ~/.emailer/twilio_auth_token,
+# unless it is already set in the environment.
+if [ -z "$TWILIO_AUTH_TOKEN" ]; then
+   TWILIO_AUTH_TOKEN=$(security find-generic-password -s emailer-twilio \
+                       -a "$TWILIO_SID" -w 2> /dev/null)
+   if [ -z "$TWILIO_AUTH_TOKEN" ] && [ -r "$HOME/.emailer/twilio_auth_token" ]
+   then
+      TWILIO_AUTH_TOKEN=$(tr -d '[:space:]' < "$HOME/.emailer/twilio_auth_token")
    fi
 fi
-if [ -z "$GMAIL_APP_PASSWORD" ]; then
-   echo "$(date '+%Y-%m-%d %H:%M:%S')  no Gmail app password in the Keychain" \
-        "(service emailer-gmail); see run-emailer.sh" >&2
-   exit 1
-fi
+export TWILIO_AUTH_TOKEN
 
-# At boot this starts before the network is up, so the first checks would
-# fail to resolve anything and would report a problem that fixed itself.
-# Wait up to two minutes for DNS.
-# dig can answer while curl still cannot resolve, so ask curl itself.
-for attempt in $(seq 1 24); do
-   if curl --silent --show-error --head --max-time 5 \
-           https://oauth2.googleapis.com > /dev/null 2>&1; then
-      break
-   fi
-   sleep 5
-done
-
-exec bin/emailer \
-   "https://docs.google.com/spreadsheets/d/1eUWrcUAwlzMOYCDz0Loa6rLaMkmAbhTJMFunF7C2-h4/edit?usp=sharing" \
-   A B F 3 wayne-bu@ucwc-pa.org \
-   --tab="Camera:camera_message.txt:camera_text.txt" \
-   --tab="In House Sound:inhouse_sound_message.txt:inhouse_sound_text.txt" \
-   --tab="Streaming Sound:streaming_sound_message.txt:streaming_sound_text.txt" \
-   --unassigned=unassigned_message.txt:unassigned_text.txt \
-   --unassigned-early=10:unassigned_early_message.txt:unassigned_early_text.txt \
-   --status-tab="Emailer Status" \
-   --alert-email=wayne-bu@ucwc-pa.org \
-   --alert-text=4846787757 \
-   --heartbeat=7 --notify-start \
-   "${TWILIO_ARGS[@]}" 2>&1 | tee -a list.txt
+bin/emailer "$URL"
