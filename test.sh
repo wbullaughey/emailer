@@ -22,14 +22,11 @@ if [ -z "$TWILIO_AUTH_TOKEN" ]; then
 fi
 export TWILIO_AUTH_TOKEN
 
-# Keep the test's own sent log, separate from the production ~/.emailer/sent.log,
-# and clear it each run so already-sent reminders are resent for testing.
-SENT_LOG=/tmp/emailer_test_sent.log
+# Clear the test's sent log each run, so reminders already sent are shown again.
+# This must be the file named by the log option in the test Scheduler's Options
+# tab, and never the production log, ~/.emailer/sent.log.
+SENT_LOG="$HOME/.emailer/multi-log.txt"
 rm -f "$SENT_LOG"
 
-bin/emailer "https://docs.google.com/spreadsheets/d/1kzXlT0D0vcUmebO8fct5eLfdjZAjTBWPFw_trtU0-pU/edit?gid=0#gid=0" \
-   A B F 3 wayne-bu@ucwc-pa.org --twilio-sid="$TWILIO_SID" \
-   --twilio-from=MGfe2f6bca200d7bd59d0127feebfd7a7e \
-   --alert-email=wayne-bu@ucwc-pa.org --alert-text=4846787757 \
-   --log="$SENT_LOG" \
-   --fast=15 --tab=Camera --tab="In House Sound" --tab="Streaming Sound"
+bin/emailer "https://docs.google.com/spreadsheets/d/1FM9FRnfuiJrEKq30GnlhAC_SNvsqRofR94QwXNUsI6Y/edit?gid=1971351835#gid=1971351835" \
+--dry-run --once

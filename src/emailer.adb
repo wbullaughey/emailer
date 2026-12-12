@@ -39,6 +39,7 @@ procedure Emailer is
    package Text_Sets is new Ada.Containers.Indefinite_Ordered_Sets (String);
 
    Usage_Error : exception;
+   Help_Wanted : exception;   --  -h or --help: show the usage and stop
 
    procedure Usage is
       procedure Say (Line : String) is
@@ -48,23 +49,37 @@ procedure Emailer is
    begin
       Say ("usage: emailer SCHEDULER_URL [options]");
       Say ("");
-      Say ("SCHEDULER_URL is a Google Sheet whose first tab holds the"
-           & " settings as rows: column A the option name, column B its"
-           & " value, and columns C and D the further fields of options that"
-           & " have them. The options (blank-value rows are ignored) are:");
+      Say ("SCHEDULER_URL is the Scheduler Google Sheet. Its Schedules tab"
+           & " lists the schedules to watch: a first row of headings"
+           & " naming the columns Name, URL and Mode, then one row per"
+           & " schedule. URL is the schedule's Google Sheet, Name starts"
+           & " its log lines, and Mode is Dynamic (dates that slide"
+           & " forward) or Static (a fixed set of dates). Rows without a"
+           & " URL are skipped.");
       Say ("");
-      Say ("  URL                the schedule Google Sheet (its gid= picks"
-           & " the tab)");
+      Say ("Settings are rows of an Options tab: column A the option name"
+           & " and column B its value. Options with several fields separate"
+           & " them with colons, as in NAME:EMAIL_FILE:TEXT_FILE. Further"
+           & " columns are for notes and are ignored. Names ignore case, and"
+           & " a hyphen counts as an underscore (twilio-sid is TWILIO_SID)."
+           & " A first row whose column A says Option is a heading, and rows"
+           & " with a blank value are ignored.");
+      Say ("");
+      Say ("The Options tab of each schedule's own sheet:");
+      Say ("  URL                the sheet the schedule's tabs are in"
+           & " (default: the URL on the Schedules tab)");
       Say ("  NAME_COLUMN        column of recipient names, e.g. A or 1");
-      Say ("  EMAILER_COLUMN     column of email addresses");
+      Say ("  EMAIL_COLUMN       column of email addresses");
       Say ("  FIRST_DATE_COLUMN  first column of dates; later columns"
            & " count too");
       Say ("  DAYS_BEFORE        days before each date to send the email");
       Say ("  RETURN_ADDRESS     Gmail address the email is sent from");
-      Say ("  TEMPLATE_FILE      optional email template in B, text template"
-           & " in C");
-      Say ("  TAB                a tab to watch (B); its email template (C)"
-           & " and text template (D) are optional. Repeat for several tabs");
+      Say ("  TEMPLATE_FILE      optional EMAIL_FILE or EMAIL_FILE:TEXT_FILE"
+           & ", the templates for tabs that name none");
+      Say ("  NUMBER_TABS        how many tabs to watch");
+      Say ("  TAB_1, TAB_2, ...  one row for each tab, numbered 1 to"
+           & " NUMBER_TABS: NAME, NAME:EMAIL_FILE or"
+           & " NAME:EMAIL_FILE:TEXT_FILE");
       Say ("  PHONE_COLUMN       column of phone numbers (default C)");
       Say ("  CONSENT_COLUMN     column holding Yes once a volunteer ticks"
            & " the text consent box (default E)");
@@ -74,8 +89,6 @@ procedure Emailer is
            & " Preference and Consent are copied into the schedule");
       Say ("  SIGNUP_URL         the public sign-up form, named to people"
            & " asked to redo it");
-      Say ("  TWILIO_SID         Twilio account, with TWILIO_AUTH_TOKEN set");
-      Say ("  TWILIO_FROM        Twilio messaging service or phone number");
       Say ("  ALERT_EMAIL        email this address about failures, at most"
            & " one message a day");
       Say ("  ALERT_TEXT         also text this number about failures; needs"
@@ -85,12 +98,26 @@ procedure Emailer is
       Say ("  NOTIFY_START       TRUE to email ALERT_EMAIL on every start");
       Say ("  STATUS_TAB         tab to record when each schedule tab was"
            & " last checked");
-      Say ("  UNASSIGNED         email template (B) and text template (C) for"
-           & " telling the alert recipients, or the first person on the tab"
-           & " if neither alert is set, that nobody is scheduled for a tab's"
-           & " next date");
+      Say ("  UNASSIGNED         EMAIL_FILE or EMAIL_FILE:TEXT_FILE, the"
+           & " templates for telling the alert recipients, or the first"
+           & " person on the tab if neither alert is set, that nobody is"
+           & " scheduled for a tab's next date");
       Say ("  UNASSIGNED_EARLY   an earlier warning about the same empty"
-           & " date: days ahead (B), email template (C), text template (D)");
+           & " date: DAYS:EMAIL_FILE or DAYS:EMAIL_FILE:TEXT_FILE");
+      Say ("");
+      Say ("The Options tab of the Scheduler sheet, for the whole program:");
+      Say ("  TWILIO_SID         Twilio account, with TWILIO_AUTH_TOKEN set");
+      Say ("  TWILIO_FROM        Twilio messaging service or phone number");
+      Say ("  FOLDER             folder holding the message files; those of a"
+           & " Dynamic schedule are in its dynamic subfolder, those of a"
+           & " Static one in static");
+      Say ("  INTERVAL           minutes between checks (default 10)");
+      Say ("  FAST               seconds between checks, instead of INTERVAL;"
+           & " handy for testing");
+      Say ("  LOG                record of sent email"
+           & " (default ~/.emailer/sent.log)");
+      Say ("  FROM               return address for --tell, instead of"
+           & " RETURN_ADDRESS");
       Say ("");
       Say ("options on the command line control how this run behaves:");
       Say ("  --dry-run          show each person's next email as it will be"
@@ -99,13 +126,7 @@ procedure Emailer is
       Say ("  --tell             read a subject line then message lines (up to"
            & " a blank line) from standard input, send it once to everyone"
            & " on the tabs, then exit");
-      Say ("  --from=ADDRESS     return address for --tell, overriding"
-           & " RETURN_ADDRESS");
-      Say ("  --interval=MIN     minutes between checks (default 10)");
-      Say ("  --fast=SECONDS     seconds between checks, instead of --interval"
-           & "; handy for testing");
-      Say ("  --log=FILE         record of sent email"
-           & " (default ~/.emailer/sent.log)");
+      Say ("  -h, --help         show this help, then exit");
       Say ("");
       Say ("environment:");
       Say ("  GOOGLE_APPLICATION_CREDENTIALS  service account JSON key file");
@@ -113,13 +134,20 @@ procedure Emailer is
            & " RETURN_ADDRESS");
    end Usage;
 
+   --  The name of the schedule being worked on, which starts each log line
+   --  ("Camera crew: ..."). Empty before any schedule is loaded.
+   Log_Prefix : Unbounded_String;
+
    procedure Log (Message : String) is
    begin
       Ada.Text_IO.Put_Line
         (Ada.Calendar.Formatting.Image
            (Ada.Calendar.Clock,
             Time_Zone => Ada.Calendar.Time_Zones.UTC_Time_Offset)
-         & "  " & Message);
+         & "  "
+         & (if Log_Prefix = Null_Unbounded_String then ""
+            else To_String (Log_Prefix) & ": ")
+         & Message);
       Ada.Text_IO.Flush;
    end Log;
 
@@ -130,13 +158,6 @@ procedure Emailer is
      (Ada.Strings.Fixed.Index (S, "@") > S'First
       and then Ada.Strings.Fixed.Index (S, "@") < S'Last
       and then Ada.Strings.Fixed.Index (S, " ") = 0);
-
-   function Has_Prefix (S, Prefix : String) return Boolean is
-     (S'Length > Prefix'Length
-      and then S (S'First .. S'First + Prefix'Length - 1) = Prefix);
-
-   function After_Prefix (S, Prefix : String) return String is
-     (S (S'First + Prefix'Length .. S'Last));
 
    ---------------------------------------------------------------------
    --  Settings from the command line
@@ -161,26 +182,46 @@ procedure Emailer is
       Template : Message_Set;
    end record;
 
-   --  The templates from an option's file columns: the email template alone,
+   --  The FOLDER row of the Scheduler sheet: where the message files are.
+   Folder         : Unbounded_String;
+
+   --  The part of Folder for the schedule being read, by its Mode: "dynamic"
+   --  or "static". Set by Read_Schedules.
+   Mode_Folder    : Unbounded_String;
+
+   --  The full path of a message file named in a schedule's options:
+   --  FOLDER/dynamic/FILE or FOLDER/static/FILE.
+   function Message_Path (File : String) return String is
+   begin
+      if Folder = Null_Unbounded_String then
+         raise Usage_Error with
+           "the Scheduler sheet's Options tab needs a FOLDER row saying"
+           & " where message files such as " & File & " are";
+      end if;
+      return To_String (Folder) & "/" & To_String (Mode_Folder) & "/" & File;
+   end Message_Path;
+
+   --  The templates named by an option's fields: the email template alone,
    --  or an email template and a separate, shorter text template.
    function Messages_From
      (Email_File, Text_File : String) return Message_Set is
    begin
       if Text_File = "" then
-         return (Email_Text => Reminder_Text.Load (Email_File), others => <>);
+         return (Email_Text => Reminder_Text.Load (Message_Path (Email_File)),
+                 others => <>);
       end if;
-      return (Email_Text => Reminder_Text.Load (Email_File),
-              Text_Text  => Reminder_Text.Load (Text_File),
+      return (Email_Text => Reminder_Text.Load (Message_Path (Email_File)),
+              Text_Text  => Reminder_Text.Load (Message_Path (Text_File)),
               Has_Text   => True);
    end Messages_From;
 
    Template       : Message_Set :=
      (Email_Text => Reminder_Text.Default_Template, others => <>);
 
-   --  Each tab watched, with the template files its reminders use. An empty
-   --  Name means the tab the schedule URL points at; empty file names mean
-   --  the default Template.
+   --  Each tab watched, with the template files its reminders use. Empty
+   --  file names mean the default Template.
    type Tab_Spec is record
+      Number     : Positive;   --  the N of its TAB_N row
       Name       : Unbounded_String;
       Email_File : Unbounded_String;
       Text_File  : Unbounded_String;
@@ -189,7 +230,8 @@ procedure Emailer is
    package Spec_Vectors is new Ada.Containers.Vectors (Positive, Tab_Spec);
    package Tab_Vectors is new Ada.Containers.Vectors (Positive, Tab_Setting);
 
-   Tab_Specs : Spec_Vectors.Vector;   --  from the TAB rows of the sheet
+   Number_Tabs : Natural := 0;          --  NUMBER_TABS; 0 when not given
+   Tab_Specs : Spec_Vectors.Vector;   --  from the TAB_N rows of the sheet
    Tabs      : Tab_Vectors.Vector;
 
    --  Message sent to the alert recipients -- or the first person on the tab
@@ -244,31 +286,93 @@ procedure Emailer is
    --  everyone on the tabs, once each, then exit.
    Tell           : Boolean := False;
    Interval       : Duration := 600.0;
-   Interval_Set   : Boolean := False;   --  --interval was given
-   Fast_Set       : Boolean := False;   --  --fast was given
+   Interval_Set   : Boolean := False;   --  INTERVAL row was given
+   Fast_Set       : Boolean := False;   --  FAST row was given
    Log_Path       : Unbounded_String :=
      To_Unbounded_String (Sent_Log.Default_Path);
    App_Password   : Unbounded_String;
 
-   --  --from gives the return address without the positional arguments, for
-   --  --tell. Empty unless the option was used.
+   --  The FROM row: the return address for --tell, used instead of
+   --  RETURN_ADDRESS. Empty unless the row has a value.
    From_Option    : Unbounded_String;
 
-   --  Apply one option row from the Scheduler sheet: column A names the
-   --  option (the former command-line parameters, in capitals), and the
-   --  following columns give its value. Most options use only Value (column
-   --  B); options with several fields take the extra columns Field2 (C) and
-   --  Field3 (D). A row with a blank value is ignored.
-   procedure Apply_Option (Name, Value, Field2, Field3 : String) is
+   --  An option name as written in the sheet, made comparable: capitals,
+   --  with hyphens read as underscores, so "twilio-sid" is TWILIO_SID.
+   function Option_Key (Name : String) return String is
+      Result : String := Ada.Characters.Handling.To_Upper (Name);
+   begin
+      for C of Result loop
+         if C = '-' then
+            C := '_';
+         end if;
+      end loop;
+      return Result;
+   end Option_Key;
+
+   --  "~/x" is $HOME/x; any other path is returned as written.
+   function Expand_Home (Path : String) return String is
+     (if Path'Length >= 2 and then Path (Path'First .. Path'First + 1) = "~/"
+      then Ada.Environment_Variables.Value ("HOME", ".")
+           & Path (Path'First + 1 .. Path'Last)
+      else Path);
+
+   --  Options that apply to the whole program, and so belong on the
+   --  Scheduler sheet's Options tab. Every other option describes one
+   --  schedule and belongs on that schedule's own Options tab.
+   function Is_Global_Option (Name : String) return Boolean is
+     (Name = "INTERVAL" or else Name = "FAST" or else Name = "LOG"
+      or else Name = "FROM" or else Name = "TWILIO_SID"
+      or else Name = "TWILIO_FROM" or else Name = "FOLDER");
+
+   --  The Index-th of the colon-separated fields of an option's value, or ""
+   --  when it has fewer.
+   function Field (Value : String; Index : Positive) return String is
+      First : Positive := Value'First;
+      Colon : Natural;
+   begin
+      for I in 1 .. Index loop
+         Colon := Ada.Strings.Fixed.Index (Value (First .. Value'Last), ":");
+         if I = Index then
+            return Trim
+              (Value (First .. (if Colon = 0 then Value'Last else Colon - 1)));
+         end if;
+         exit when Colon = 0;
+         First := Colon + 1;
+      end loop;
+      return "";
+   end Field;
+
+   --  Whether Name is TAB_ and a number, as in TAB_1.
+   function Is_Tab_Option (Name : String) return Boolean is
+     (Name'Length in 5 .. 8
+      and then Name (Name'First .. Name'First + 3) = "TAB_"
+      and then (for all C of Name (Name'First + 4 .. Name'Last) =>
+                  C in '0' .. '9'));
+
+   --  Apply one option row from an Options tab: column A names the option
+   --  (see Option_Key) and column B gives its value, which may have several
+   --  fields (see Field). A row with a blank value is ignored. Global says
+   --  whether the row is on the Scheduler sheet (true) or on a schedule's
+   --  own sheet (false).
+   procedure Apply_Option (Name, Value : String; Global : Boolean)
+   is
       use Google_Sheets;
    begin
       if Value = "" then
          return;
+      elsif Global and then not Is_Global_Option (Name) then
+         raise Usage_Error with
+           Name & " belongs on each schedule's Options tab, not the"
+           & " Scheduler sheet's";
+      elsif not Global and then Is_Global_Option (Name) then
+         raise Usage_Error with
+           Name & " belongs on the Scheduler sheet's Options tab, not a"
+           & " schedule's";
       elsif Name = "URL" then
          Url := To_Unbounded_String (Value);
       elsif Name = "NAME_COLUMN" then
          Name_Column := To_Column_Number (Value);
-      elsif Name = "EMAILER_COLUMN" then
+      elsif Name = "EMAIL_COLUMN" or else Name = "EMAILER_COLUMN" then
          Email_Column := To_Column_Number (Value);
       elsif Name = "FIRST_DATE_COLUMN" then
          Date_Column := To_Column_Number (Value);
@@ -284,12 +388,39 @@ procedure Emailer is
       elsif Name = "RETURN_ADDRESS" then
          Return_Address := To_Unbounded_String (Value);
       elsif Name = "TEMPLATE_FILE" then
-         Template := Messages_From (Value, Field2);
+         Template := Messages_From (Field (Value, 1), Field (Value, 2));
+      elsif Name = "NUMBER_TABS" then
+         begin
+            Number_Tabs := Positive'Value (Value);
+         exception
+            when Constraint_Error =>
+               raise Usage_Error with
+                 "NUMBER_TABS needs a whole number of tabs, 1 or more, not """
+                 & Value & """";
+         end;
       elsif Name = "TAB" then
-         Tab_Specs.Append
-           (Tab_Spec'(Name       => To_Unbounded_String (Value),
-                      Email_File => To_Unbounded_String (Field2),
-                      Text_File  => To_Unbounded_String (Field3)));
+         raise Usage_Error with
+           "TAB rows are now numbered: use TAB-1, TAB-2 and so on, with"
+           & " NUMBER-TABS saying how many";
+      elsif Is_Tab_Option (Name) then
+         declare
+            Number : constant Natural :=
+              Natural'Value (Name (Name'First + 4 .. Name'Last));
+         begin
+            if Number = 0 then
+               raise Usage_Error with "tabs are numbered from TAB-1";
+            elsif Field (Value, 1) = "" then
+               raise Usage_Error with Name & " needs a tab name";
+            elsif (for some Spec of Tab_Specs => Spec.Number = Number) then
+               raise Usage_Error with Name & " is given more than once";
+            end if;
+            Tab_Specs.Append
+              (Tab_Spec'(Number     => Number,
+                         Name       => To_Unbounded_String (Field (Value, 1)),
+                         Email_File => To_Unbounded_String (Field (Value, 2)),
+                         Text_File  =>
+                           To_Unbounded_String (Field (Value, 3))));
+         end;
       elsif Name = "PHONE_COLUMN" then
          Phone_Column := To_Column_Number (Value);
       elsif Name = "CONSENT_COLUMN" then
@@ -323,20 +454,19 @@ procedure Emailer is
       elsif Name = "STATUS_TAB" then
          Status_Tab := To_Unbounded_String (Value);
       elsif Name = "UNASSIGNED" then
-         Unassigned := Messages_From (Value, Field2);
+         Unassigned := Messages_From (Field (Value, 1), Field (Value, 2));
          Has_Unassigned := True;
       elsif Name = "UNASSIGNED_EARLY" then
-         --  Value is the number of days ahead; Field2 and Field3 the
-         --  email and text templates.
+         --  The number of days ahead, then the email and text templates.
          begin
-            Early_Days := Natural'Value (Value);
+            Early_Days := Natural'Value (Field (Value, 1));
          exception
             when Constraint_Error =>
                raise Usage_Error with
                  "UNASSIGNED_EARLY needs a whole number of days in its"
                  & " first value, not """ & Value & """";
          end;
-         Early := Messages_From (Field2, Field3);
+         Early := Messages_From (Field (Value, 2), Field (Value, 3));
          Has_Early := True;
       elsif Name = "HEARTBEAT" then
          begin
@@ -349,19 +479,68 @@ procedure Emailer is
          Notify_Start :=
            Ada.Characters.Handling.To_Lower (Value) = "true"
            or else Ada.Characters.Handling.To_Lower (Value) = "yes";
+      elsif Name = "INTERVAL" then
+         begin
+            Interval := 60.0 * Duration (Positive'Value (Value));
+            Interval_Set := True;
+         exception
+            when Constraint_Error =>
+               raise Usage_Error with
+                 "INTERVAL needs a whole number of minutes, not """
+                 & Value & """";
+         end;
+      elsif Name = "FAST" then
+         begin
+            Interval := Duration (Positive'Value (Value));
+            Fast_Set := True;
+         exception
+            when Constraint_Error =>
+               raise Usage_Error with
+                 "FAST needs a whole number of seconds, not """ & Value & """";
+         end;
+      elsif Name = "LOG" then
+         Log_Path := To_Unbounded_String (Expand_Home (Value));
+      elsif Name = "FOLDER" then
+         Folder := To_Unbounded_String (Expand_Home (Value));
+      elsif Name = "FROM" then
+         From_Option := To_Unbounded_String (Value);
       else
-         raise Usage_Error with
-           "unknown option in the Scheduler sheet: " & Name;
+         raise Usage_Error with "unknown option in the Options tab: " & Name;
       end if;
    end Apply_Option;
 
+   --  Apply every row of the Options tab of the spreadsheet at Sheet_Url.
+   --  Its first row may be a heading whose column A says "Option".
+   procedure Read_Options (Sheet_Url : String; Global : Boolean) is
+      use Google_Sheets;
+      Book : constant Spreadsheet := Open (Sheet_Url);
+      Tab  : constant Sheet := Open (Book, "Options");
+      Data : constant Grid := Read_All (Tab, Formatted);
+   begin
+      for Row in 1 .. Data.Row_Count loop
+         declare
+            Name : constant String := Option_Key (Trim (Data.Cell (Row, 1)));
+         begin
+            if Name /= "OPTION" then
+               Apply_Option
+                 (Name   => Name,
+                  Value  => Trim (Data.Cell (Row, 2)),
+                  Global => Global);
+            end if;
+         end;
+      end loop;
+   end Read_Options;
+
+   --  The Scheduler sheet named on the command line.
+   Scheduler_Url : Unbounded_String;
+
    procedure Parse_Command_Line is
-      Count         : Natural := 0;
-      Scheduler_Url : Unbounded_String;
+      Count : Natural := 0;
    begin
       --  The command line carries only how this run behaves and the one
-      --  argument naming the Scheduler sheet; every schedule setting is read
-      --  from that sheet's option rows.
+      --  argument naming the Scheduler sheet. The program-wide settings are
+      --  read from that sheet's Options tab; the schedules it lists are
+      --  read later, by Read_Schedules.
       for I in 1 .. Ada.Command_Line.Argument_Count loop
          declare
             A : constant String := Ada.Command_Line.Argument (I);
@@ -372,42 +551,8 @@ procedure Emailer is
                Once := True;
             elsif A = "--tell" then
                Tell := True;
-            elsif Has_Prefix (A, "--interval=") then
-               if Fast_Set then
-                  raise Usage_Error with
-                    "use either --interval or --fast, not both";
-               end if;
-               begin
-                  Interval :=
-                    60.0 * Duration
-                      (Positive'Value (After_Prefix (A, "--interval=")));
-                  Interval_Set := True;
-               exception
-                  when Constraint_Error =>
-                     raise Usage_Error with
-                       "--interval needs a whole number of minutes";
-               end;
-            elsif Has_Prefix (A, "--fast=") then
-               if Interval_Set then
-                  raise Usage_Error with
-                    "use either --interval or --fast, not both";
-               end if;
-               begin
-                  Interval :=
-                    Duration (Positive'Value (After_Prefix (A, "--fast=")));
-                  Fast_Set := True;
-               exception
-                  when Constraint_Error =>
-                     raise Usage_Error with
-                       "--fast needs a whole number of seconds";
-               end;
-            elsif Has_Prefix (A, "--from=") then
-               From_Option :=
-                 To_Unbounded_String (After_Prefix (A, "--from="));
-            elsif Has_Prefix (A, "--log=") then
-               Log_Path := To_Unbounded_String (After_Prefix (A, "--log="));
             elsif A = "-h" or else A = "--help" then
-               raise Usage_Error;
+               raise Help_Wanted;
             elsif A'Length > 1 and then A (A'First) = '-' then
                raise Usage_Error with "unknown option " & A;
             elsif Count = 1 then
@@ -423,63 +568,82 @@ procedure Emailer is
          raise Usage_Error with "expected the Scheduler spreadsheet URL";
       end if;
 
-      --  Read the options from the first tab of the Scheduler sheet.
-      declare
-         use Google_Sheets;
-         Book : constant Spreadsheet := Open (To_String (Scheduler_Url));
-         Tab  : constant Sheet := Open (Book, Tab_Name (Book, 1));
-         Data : constant Grid := Read_All (Tab, Formatted);
-      begin
-         for Row in 1 .. Data.Row_Count loop
-            Apply_Option
-              (Name   => Trim (Data.Cell (Row, 1)),
-               Value  => Trim (Data.Cell (Row, 2)),
-               Field2 => Trim (Data.Cell (Row, 3)),
-               Field3 => Trim (Data.Cell (Row, 4)));
-         end loop;
-      end;
+      Read_Options (To_String (Scheduler_Url), Global => True);
 
-      --  --from overrides the sheet's return address, for one-off --tell runs.
-      if From_Option /= Null_Unbounded_String then
+      if Interval_Set and then Fast_Set then
+         raise Usage_Error with
+           "the Options tab gives both INTERVAL and FAST; use one";
+      end if;
+   exception
+      when E : Google_Sheets.Sheets_Error =>
+         raise Usage_Error with
+           "Scheduler sheet: " & Exception_Message (E);
+   end Parse_Command_Line;
+
+   --  Check the settings just read for one schedule, and turn its TAB_N
+   --  rows into the tabs to watch.
+   procedure Finish_Schedule_Settings is
+   begin
+      --  FROM replaces the sheet's return address for one-off --tell runs.
+      if Tell and then From_Option /= Null_Unbounded_String then
          Return_Address := From_Option;
       end if;
 
-      if Url = Null_Unbounded_String then
-         raise Usage_Error with "the Scheduler sheet needs a URL row";
-      end if;
       if not Looks_Like_Address (To_String (Return_Address)) then
          raise Usage_Error with
            "RETURN_ADDRESS is not an email address: """
            & To_String (Return_Address) & """";
       end if;
 
-      if Tab_Specs.Is_Empty then
-         --  No TAB row: the tab the schedule URL points at, as before.
-         Tabs.Append (Tab_Setting'(Name     => Null_Unbounded_String,
-                                   Template => Template));
-      else
-         for Spec of Tab_Specs loop
-            declare
-               Name : constant String := To_String (Spec.Name);
-            begin
-               if Name = "" then
-                  raise Usage_Error with "a TAB row needs a tab name";
-               end if;
-               Tabs.Append
-                 (Tab_Setting'
-                    (Name     => Spec.Name,
-                     Template =>
-                       (if Spec.Email_File = Null_Unbounded_String
-                        then Template
-                        else Messages_From (To_String (Spec.Email_File),
-                                            To_String (Spec.Text_File)))));
-            end;
-         end loop;
+      if Number_Tabs = 0 then
+         raise Usage_Error with
+           "the Options tab needs a NUMBER-TABS row saying how many tabs to"
+           & " watch";
       end if;
-   exception
-      when E : Google_Sheets.Sheets_Error =>
-         raise Usage_Error with Exception_Message (E);
-   end Parse_Command_Line;
+      for Spec of Tab_Specs loop
+         if Spec.Number > Number_Tabs then
+            raise Usage_Error with
+              "there is a TAB-" & Trim (Spec.Number'Image)
+              & " row but NUMBER-TABS is only" & Number_Tabs'Image;
+         end if;
+      end loop;
+
+      --  Watch them in number order, whatever order the rows are in.
+      for Number in 1 .. Number_Tabs loop
+         declare
+            Found : Boolean := False;
+         begin
+            for Spec of Tab_Specs loop
+               if Spec.Number = Number then
+                  Found := True;
+                  Tabs.Append
+                    (Tab_Setting'
+                       (Name     => Spec.Name,
+                        Template =>
+                          (if Spec.Email_File = Null_Unbounded_String
+                           then Template
+                           else Messages_From (To_String (Spec.Email_File),
+                                               To_String (Spec.Text_File)))));
+               end if;
+            end loop;
+            if not Found then
+               raise Usage_Error with
+                 "NUMBER-TABS is" & Number_Tabs'Image
+                 & " but there is no TAB-" & Trim (Number'Image)
+                 & " row with a value";
+            end if;
+         end;
+      end loop;
+
+      if Alert_Phone /= Null_Unbounded_String
+        and then (Twilio_Sid = Null_Unbounded_String
+                  or else Twilio_Sender = Null_Unbounded_String)
+      then
+         raise Usage_Error with
+           "ALERT_TEXT needs TWILIO_SID and TWILIO_FROM on the Scheduler"
+           & " sheet, so it can text";
+      end if;
+   end Finish_Schedule_Settings;
 
    ---------------------------------------------------------------------
    --  Checking the schedule
@@ -615,6 +779,20 @@ procedure Emailer is
       Body_Text : constant String := Reminder_Text.Fill
         (To_String (Pattern.Body_Text), To_Name, Address, Date_Text, Days, Tab,
          Short);
+
+      --  Print the message for a dry run, indented under its log line.
+      procedure Show_Body is
+         First : Positive := Body_Text'First;
+      begin
+         for I in Body_Text'Range loop
+            if Body_Text (I) = ASCII.LF or else I = Body_Text'Last then
+               Ada.Text_IO.Put_Line
+                 ("    " & Body_Text (First .. (if Body_Text (I) = ASCII.LF
+                                                 then I - 1 else I)));
+               First := I + 1;
+            end if;
+         end loop;
+      end Show_Body;
    begin
       if Channel = By_Text then
          declare
@@ -629,7 +807,7 @@ procedure Emailer is
                Log (Tab & ": would text on "
                     & Schedule_Dates.Long_Image (Send_Day) & " to " & To_Name
                     & " " & Number);
-               Ada.Text_IO.Put_Line ("    " & Subject);
+               Show_Body;   --  a text has no subject; this is all of it
             else
                Log (Tab & ": texting " & To_Name & " " & Number);
                Twilio_Sms.Send
@@ -648,18 +826,7 @@ procedure Emailer is
          Log (Tab & ": would send on " & Schedule_Dates.Long_Image (Send_Day)
               & " to " & To_Name & " <" & Address & ">");
          Ada.Text_IO.Put_Line ("    Subject: " & Subject);
-         declare
-            First : Positive := Body_Text'First;
-         begin
-            for I in Body_Text'Range loop
-               if Body_Text (I) = ASCII.LF or else I = Body_Text'Last then
-                  Ada.Text_IO.Put_Line
-                    ("    " & Body_Text (First .. (if Body_Text (I) = ASCII.LF
-                                                    then I - 1 else I)));
-                  First := I + 1;
-               end if;
-            end loop;
-         end;
+         Show_Body;
       else
          Log (Tab & ": sending to " & To_Name & " <" & Address & ">: "
               & Subject);
@@ -1876,6 +2043,314 @@ procedure Emailer is
       end if;
    end Check_Schedule;
 
+   ---------------------------------------------------------------------
+   --  Schedules: one per row of the Scheduler sheet's Schedules tab
+   ---------------------------------------------------------------------
+
+   --  How a schedule's dates are kept. Dynamic: the dates slide forward,
+   --  rolled by the Apps Script. Static: a fixed set of dates.
+   type Schedule_Mode is (Dynamic, Static);
+
+   --  Everything that belongs to one schedule: its settings, from its own
+   --  Options tab, and what the program remembers about it between cycles.
+   --  The code above works on the variables of one schedule at a time;
+   --  Load copies a schedule into them and Save copies them back.
+   type Schedule is record
+      Name            : Unbounded_String;
+      Mode            : Schedule_Mode := Dynamic;
+      Url             : Unbounded_String;
+      Name_Column     : Google_Sheets.Column_Number;
+      Email_Column    : Google_Sheets.Column_Number;
+      Date_Column     : Google_Sheets.Column_Number;
+      Days_Before     : Natural;
+      Return_Address  : Unbounded_String;
+      Template        : Message_Set;
+      Number_Tabs     : Natural;
+      Tab_Specs       : Spec_Vectors.Vector;
+      Tabs            : Tab_Vectors.Vector;
+      Unassigned      : Message_Set;
+      Has_Unassigned  : Boolean;
+      Early           : Message_Set;
+      Has_Early       : Boolean;
+      Early_Days      : Natural;
+      Status_Tab      : Unbounded_String;
+      Alert_Address   : Unbounded_String;
+      Alert_Phone     : Unbounded_String;
+      Heartbeat_Days  : Natural;
+      Notify_Start    : Boolean;
+      Last_Hourly_Log : Ada.Calendar.Time;
+      Phone_Column    : Google_Sheets.Column_Number;
+      Prefer_Column   : Google_Sheets.Column_Number;
+      Consent_Column  : Google_Sheets.Column_Number;
+      Responses_Url   : Unbounded_String;
+      Signup_Url      : Unbounded_String;
+      Seen_Now        : Problem_Vectors.Vector;
+      Pending         : Problem_Vectors.Vector;
+      Problems        : Problem_Vectors.Vector;
+      Warned          : Text_Sets.Set;
+      Summarized      : Text_Sets.Set;
+      Start_Notice_Owed : Boolean;
+      Latest_Answers  : Answer_Maps.Map;
+      Schedule_Emails : Text_Sets.Set;
+      Answers_Ready   : Boolean;
+      Tabs_Read       : Natural;
+   end record;
+
+   package Schedule_Vectors is
+     new Ada.Containers.Vectors (Positive, Schedule);
+
+   Schedules : Schedule_Vectors.Vector;
+
+   procedure Save (Target : out Schedule) is
+   begin
+      Target.Url := Url;
+      Target.Name_Column := Name_Column;
+      Target.Email_Column := Email_Column;
+      Target.Date_Column := Date_Column;
+      Target.Days_Before := Days_Before;
+      Target.Return_Address := Return_Address;
+      Target.Template := Template;
+      Target.Number_Tabs := Number_Tabs;
+      Target.Tab_Specs := Tab_Specs;
+      Target.Tabs := Tabs;
+      Target.Unassigned := Unassigned;
+      Target.Has_Unassigned := Has_Unassigned;
+      Target.Early := Early;
+      Target.Has_Early := Has_Early;
+      Target.Early_Days := Early_Days;
+      Target.Status_Tab := Status_Tab;
+      Target.Alert_Address := Alert_Address;
+      Target.Alert_Phone := Alert_Phone;
+      Target.Heartbeat_Days := Heartbeat_Days;
+      Target.Notify_Start := Notify_Start;
+      Target.Last_Hourly_Log := Last_Hourly_Log;
+      Target.Phone_Column := Phone_Column;
+      Target.Prefer_Column := Prefer_Column;
+      Target.Consent_Column := Consent_Column;
+      Target.Responses_Url := Responses_Url;
+      Target.Signup_Url := Signup_Url;
+      Target.Seen_Now := Seen_Now;
+      Target.Pending := Pending;
+      Target.Problems := Problems;
+      Target.Warned := Warned;
+      Target.Summarized := Summarized;
+      Target.Start_Notice_Owed := Start_Notice_Owed;
+      Target.Latest_Answers := Latest_Answers;
+      Target.Schedule_Emails := Schedule_Emails;
+      Target.Answers_Ready := Answers_Ready;
+      Target.Tabs_Read := Tabs_Read;
+   end Save;
+
+   procedure Load (Source : Schedule) is
+   begin
+      Log_Prefix := Source.Name;
+      Url := Source.Url;
+      Name_Column := Source.Name_Column;
+      Email_Column := Source.Email_Column;
+      Date_Column := Source.Date_Column;
+      Days_Before := Source.Days_Before;
+      Return_Address := Source.Return_Address;
+      Template := Source.Template;
+      Number_Tabs := Source.Number_Tabs;
+      Tab_Specs := Source.Tab_Specs;
+      Tabs := Source.Tabs;
+      Unassigned := Source.Unassigned;
+      Has_Unassigned := Source.Has_Unassigned;
+      Early := Source.Early;
+      Has_Early := Source.Has_Early;
+      Early_Days := Source.Early_Days;
+      Status_Tab := Source.Status_Tab;
+      Alert_Address := Source.Alert_Address;
+      Alert_Phone := Source.Alert_Phone;
+      Heartbeat_Days := Source.Heartbeat_Days;
+      Notify_Start := Source.Notify_Start;
+      Last_Hourly_Log := Source.Last_Hourly_Log;
+      Phone_Column := Source.Phone_Column;
+      Prefer_Column := Source.Prefer_Column;
+      Consent_Column := Source.Consent_Column;
+      Responses_Url := Source.Responses_Url;
+      Signup_Url := Source.Signup_Url;
+      Seen_Now := Source.Seen_Now;
+      Pending := Source.Pending;
+      Problems := Source.Problems;
+      Warned := Source.Warned;
+      Summarized := Source.Summarized;
+      Start_Notice_Owed := Source.Start_Notice_Owed;
+      Latest_Answers := Source.Latest_Answers;
+      Schedule_Emails := Source.Schedule_Emails;
+      Answers_Ready := Source.Answers_Ready;
+      Tabs_Read := Source.Tabs_Read;
+   end Load;
+
+   --  Read the Schedules tab of the Scheduler sheet: a heading row naming
+   --  the columns Name, URL and Mode (in any order), then one row per
+   --  schedule. Rows with no URL are skipped. Each schedule's settings come
+   --  from the Options tab of the spreadsheet its URL names.
+   procedure Read_Schedules is
+      use Google_Sheets;
+      Book  : constant Spreadsheet := Open (To_String (Scheduler_Url));
+      Tab   : constant Sheet := Open (Book, "Schedules");
+      Data  : constant Grid := Read_All (Tab, Formatted);
+      Fresh : Schedule;   --  the settings before any Options row is read
+
+      Name_At, Url_At, Mode_At : Natural := 0;
+   begin
+      Save (Fresh);
+
+      for Column in 1 .. Data.Column_Count (1) loop
+         declare
+            Heading : constant String := Ada.Characters.Handling.To_Lower
+              (Trim (Data.Cell (1, Column)));
+         begin
+            if Heading = "name" then
+               Name_At := Column;
+            elsif Heading = "url" then
+               Url_At := Column;
+            elsif Heading = "mode" then
+               Mode_At := Column;
+            end if;
+         end;
+      end loop;
+      if Url_At = 0 then
+         raise Usage_Error with
+           "the Schedules tab needs a column headed URL in its first row";
+      end if;
+
+      for Row in 2 .. Data.Row_Count loop
+         declare
+            Sheet_Url : constant String := Trim (Data.Cell (Row, Url_At));
+            Name      : constant String :=
+              (if Name_At = 0 then "" else Trim (Data.Cell (Row, Name_At)));
+            Mode_Text : constant String :=
+              (if Mode_At = 0 then ""
+               else Ada.Characters.Handling.To_Lower
+                      (Trim (Data.Cell (Row, Mode_At))));
+            Label     : constant String :=
+              (if Name = "" then "Schedules row" & Natural'Image (Row)
+               else Name);
+            Entry_For : Schedule;
+         begin
+            if Sheet_Url /= "" then
+               Load (Fresh);
+               Log_Prefix := To_Unbounded_String (Label);
+               Url := To_Unbounded_String (Sheet_Url);
+               if Mode_Text = "" or else Mode_Text = "dynamic" then
+                  Entry_For.Mode := Dynamic;
+               elsif Mode_Text = "static" then
+                  Entry_For.Mode := Static;
+               else
+                  raise Usage_Error with
+                    Label & ": Mode must be Dynamic or Static, not """
+                    & Trim (Data.Cell (Row, Mode_At)) & """";
+               end if;
+               --  A Static schedule is not run yet, so its Options tab is
+               --  not read either.
+               if Entry_For.Mode = Dynamic then
+                  begin
+                     Mode_Folder := To_Unbounded_String
+                       (Ada.Characters.Handling.To_Lower
+                          (Entry_For.Mode'Image));
+                     Read_Options (Sheet_Url, Global => False);
+                     Finish_Schedule_Settings;
+                  exception
+                     when E : Usage_Error | Sheets_Error =>
+                        raise Usage_Error with
+                          Label & ": " & Exception_Message (E);
+                  end;
+               end if;
+               Save (Entry_For);
+               Entry_For.Name := To_Unbounded_String (Label);
+               Schedules.Append (Entry_For);
+            end if;
+         end;
+      end loop;
+
+      Log_Prefix := Null_Unbounded_String;
+      if Schedules.Is_Empty then
+         raise Usage_Error with "the Schedules tab lists no schedules";
+      end if;
+   exception
+      when E : Sheets_Error =>
+         raise Usage_Error with "Scheduler sheet: " & Exception_Message (E);
+   end Read_Schedules;
+
+   ---------------------------------------------------------------------
+   --  Running a schedule, according to its Mode
+   ---------------------------------------------------------------------
+
+   --  A Dynamic schedule, already loaded: send what is due on each of its
+   --  tabs, then the notes and reports that follow a check.
+   procedure Check_Dynamic_Schedule is
+      --  Reads only the key file; problems here are fatal.
+      Book : constant Google_Sheets.Spreadsheet :=
+        Google_Sheets.Open (To_String (Url));
+   begin
+      Schedule_Emails.Clear;
+      Answers_Ready := False;
+      Tabs_Read := 0;
+      for Setting of Tabs loop
+         declare
+            Wanted : constant String := To_String (Setting.Name);
+         begin
+            declare
+               Schedule : constant Google_Sheets.Sheet :=
+                 Google_Sheets.Open
+                   (Book,
+                    (if Wanted = "" then Google_Sheets.Url_Tab_Name (Book)
+                     else Wanted));
+            begin
+               Sync_From_Responses (Schedule);
+               Check_Schedule (Book, Schedule, Setting.Template);
+            end;
+         exception
+            when E : others =>
+               Log ((if Wanted = "" then "" else Wanted & ": ")
+                    & Exception_Message (E));
+               Note_Problem ((if Wanted = "" then "" else Wanted & ": ")
+                             & Exception_Message (E));
+               if Once then
+                  Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+               end if;
+         end;
+      end loop;
+
+      --  Once an hour, note that the schedule is still being checked, so a
+      --  glance at the log shows it is alive between the daily notes.
+      declare
+         use type Ada.Calendar.Time;
+         Now : constant Ada.Calendar.Time := Ada.Calendar.Clock;
+      begin
+         if Now - Last_Hourly_Log >= 3600.0 then
+            Log ("still running; checked the schedule");
+            Last_Hourly_Log := Now;
+         end if;
+      end;
+
+      Notify_Form_Mismatches (Book);
+      Settle_Problems;
+      Send_Start_Notice;
+      Report_Problems (Book);
+      Send_Heartbeat (Book);
+   end Check_Dynamic_Schedule;
+
+   --  A Static schedule: a fixed set of dates. Not done yet; such a
+   --  schedule is listed but nothing is sent for it.
+   procedure Check_Static_Schedule is
+   begin
+      null;
+   end Check_Static_Schedule;
+
+   --  One check of one schedule, done the way its Mode says.
+   procedure Check (Each : in out Schedule) is
+   begin
+      Load (Each);
+      case Each.Mode is
+         when Dynamic => Check_Dynamic_Schedule;
+         when Static  => Check_Static_Schedule;
+      end case;
+      Save (Each);
+   end Check;
+
 begin
    Log ("emailer process started");
 
@@ -1915,88 +2390,60 @@ begin
         "texting needs both TWILIO_SID and TWILIO_FROM";
    end if;
 
-   if Alert_Phone /= Null_Unbounded_String
-     and then (Twilio_Sid = Null_Unbounded_String
-               or else Twilio_Sender = Null_Unbounded_String)
-   then
-      raise Usage_Error with
-        "ALERT_TEXT needs TWILIO_SID and TWILIO_FROM, so it can text";
+   Sent.Open (To_String (Log_Path));
+   Read_Schedules;
+
+   if Tell then
+      for Each of Schedules loop
+         if Each.Mode = Dynamic then
+            Load (Each);
+            declare
+               Book : constant Google_Sheets.Spreadsheet :=
+                 Google_Sheets.Open (To_String (Url));
+            begin
+               Tell_Everyone (Book);
+            end;
+            Save (Each);
+         end if;
+      end loop;
+      return;
    end if;
 
-   Sent.Open (To_String (Log_Path));
+   Log ("emailer started: watching"
+        & Natural'Image (Natural (Schedules.Length))
+        & " schedules, checking every"
+        & (if Fast_Set then Integer'Image (Integer (Interval)) & " seconds"
+           else Integer'Image (Integer (Interval / 60.0)) & " minutes")
+        & (if Dry_Run then " (dry run)" else ""));
 
-   declare
-      --  Reads only the key file; problems here are fatal.
-      Book : constant Google_Sheets.Spreadsheet :=
-        Google_Sheets.Open (To_String (Url));
-   begin
-      if Tell then
-         Tell_Everyone (Book);
-         return;
-      end if;
+   for Each of Schedules loop
+      Load (Each);
+      case Each.Mode is
+         when Dynamic =>
+            Log ("schedule " & To_String (Url) & " (Dynamic), sending"
+                 & Natural'Image (Days_Before) & " days before each date");
+            Send_Start_Notice;
+         when Static =>
+            Log ("schedule " & To_String (Url)
+                 & " (Static): not handled yet, so nothing is sent for it");
+      end case;
+      Save (Each);
+   end loop;
+   Log_Prefix := Null_Unbounded_String;
 
-      Log ("emailer started: sending" & Natural'Image (Days_Before)
-           & " days before each date, checking every"
-           & Integer'Image (Integer (Interval / 60.0)) & " minutes"
-           & (if Dry_Run then " (dry run)" else ""));
-
-      Send_Start_Notice;
-
-      Cycles :
-      loop
-         Schedule_Emails.Clear;
-         Answers_Ready := False;
-         Tabs_Read := 0;
-         for Setting of Tabs loop
-            declare
-               Wanted : constant String := To_String (Setting.Name);
-            begin
-               declare
-                  Schedule : constant Google_Sheets.Sheet :=
-                    Google_Sheets.Open
-                      (Book,
-                       (if Wanted = "" then Google_Sheets.Url_Tab_Name (Book)
-                        else Wanted));
-               begin
-                  Sync_From_Responses (Schedule);
-                  Check_Schedule (Book, Schedule, Setting.Template);
-               end;
-            exception
-               when E : others =>
-                  Log ((if Wanted = "" then "" else Wanted & ": ")
-                       & Exception_Message (E));
-                  Note_Problem ((if Wanted = "" then "" else Wanted & ": ")
-                                & Exception_Message (E));
-                  if Once then
-                     Ada.Command_Line.Set_Exit_Status
-                       (Ada.Command_Line.Failure);
-                  end if;
-            end;
-         end loop;
-
-         --  Once an hour, note that the schedule is still being checked, so
-         --  a glance at the log shows it is alive between the daily notes.
-         declare
-            use type Ada.Calendar.Time;
-            Now : constant Ada.Calendar.Time := Ada.Calendar.Clock;
-         begin
-            if Now - Last_Hourly_Log >= 3600.0 then
-               Log ("still running; checked the schedule");
-               Last_Hourly_Log := Now;
-            end if;
-         end;
-
-         Notify_Form_Mismatches (Book);
-         Settle_Problems;
-         Send_Start_Notice;
-         Report_Problems (Book);
-         Send_Heartbeat (Book);
-         exit Cycles when Once;
-         delay Interval;
-      end loop Cycles;
-   end;
+   Cycles :
+   loop
+      for Each of Schedules loop
+         Check (Each);
+      end loop;
+      Log_Prefix := Null_Unbounded_String;
+      exit Cycles when Once;
+      delay Interval;
+   end loop Cycles;
 
 exception
+   when Help_Wanted =>
+      Usage;
    when E : Usage_Error =>
       if Exception_Message (E) /= "" then
          Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error,
