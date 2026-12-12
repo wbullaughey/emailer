@@ -10,12 +10,12 @@
    <key>ProgramArguments</key>
    <array>
       <string>/bin/zsh</string>
-      <string>/Users/wayne/Project/git/alr/emailer/run-emailer.sh</string>
+      <string>/Users/wayne/Project/git/alr/multi_emailer/run-emailer.sh</string>
    </array>
    <key>UserName</key>
    <string>wayne</string>
    <key>WorkingDirectory</key>
-   <string>/Users/wayne/Project/git/alr/emailer</string>
+   <string>/Users/wayne/Project/git/alr/multi_emailer</string>
    <key>EnvironmentVariables</key>
    <dict>
       <key>HOME</key>
