@@ -280,7 +280,143 @@ begin
          Check (L.Contains ("k1") and then not L.Contains ("k2"),
                 "log reload");
       end;
+      --  Lines from earlier versions, a name, and a line break in both.
+      External_Tools.Write_File
+        (Path, "id|a@x.org|2026-12-13" & ASCII.HT & "sent 2026-12-10 00:05:54"
+         & ASCII.LF & "bare" & ASCII.LF);
+      declare
+         L : Sent_Log.Log;
+      begin
+         L.Open (Path);
+         Check (L.Contains ("id|a@x.org|2026-12-13")
+                and then L.Contains ("bare"), "log lines of old versions");
+         L.Add ("id|ann" & ASCII.LF & "lee|Job 1", "Ann" & ASCII.LF & "Lee",
+                "Job 1" & ASCII.HT & "for today");
+      end;
+      declare
+         L    : Sent_Log.Log;
+         Text : constant String := External_Tools.Read_File (Path);
+      begin
+         L.Open (Path);
+         Check (L.Contains ("id|ann" & ASCII.LF & "lee|Job 1")
+                and then L.Contains ("id|a@x.org|2026-12-13")
+                and then not L.Contains ("Ann Lee"), "log with names");
+         Check (Contains (Text, ASCII.HT & "Ann Lee" & ASCII.HT
+                          & "Job 1 for today" & ASCII.HT
+                          & "id|ann lee|Job 1"), "log line layout");
+      end;
    end;
+
+   --  A message sent by both email and text takes one line; the keys of
+   --  both are known again after a restart.
+   declare
+      Path : constant String := Dir & "/state/both.log";
+   begin
+      declare
+         L : Sent_Log.Log;
+      begin
+         L.Open (Path);
+         L.Add_Email ("s1", "Ann", "J1");
+         Check (L.Contains ("s1"), "held email counts as sent");
+         L.Add_Text ("s1", "+1", "Ann", "J1");
+         L.Write_Held;
+         L.Add_Email ("s2", "Ann", "J2");      --  its text failed
+         L.Write_Held;
+         --  This one's email failed.
+         L.Add_Text ("s3", "+1", "Ann", "J3");
+         L.Write_Held;
+      end;
+      declare
+         L     : Sent_Log.Log;
+         Text  : constant String := External_Tools.Read_File (Path);
+         Lines : Natural := 0;
+      begin
+         for C of Text loop
+            if C = ASCII.LF then
+               Lines := Lines + 1;
+            end if;
+         end loop;
+         Check (Lines = 3, "one line each");
+         Check (Contains (Text, "J1" & ASCII.HT & "s1|email+text|+1")
+                and then Contains (Text, "J2" & ASCII.HT & "s2" & ASCII.LF)
+                and then Contains (Text, "J3" & ASCII.HT & "s3|text|+1"),
+                "how each was sent");
+         L.Open (Path);
+         Check (L.Contains ("s1") and then L.Contains ("s1|text|+1")
+                and then L.Contains ("s1|text"), "both known");
+         Check (L.Contains ("s2") and then not L.Contains ("s2|text|+1")
+                and then not L.Contains ("s2|text"),
+                "email only");
+         Check (L.Contains ("s3|text|+1") and then L.Contains ("s3|text")
+                and then not L.Contains ("s3"),
+                "text only");
+      end;
+   end;
+
+   --  The day a key was last sent, from lines new and old.
+   declare
+      use Schedule_Dates;
+      Path : constant String := Dir & "/state/days.log";
+      HT   : constant Character := ASCII.HT;
+      LF   : constant Character := ASCII.LF;
+      L    : Sent_Log.Log;
+      Sat  : constant Day_Number := From_Civil (2026, 12, 12);
+   begin
+      External_Tools.Write_File
+        (Path,
+         "2026-12-05 23:59:59" & HT & "B" & HT & "J" & HT & "k1" & LF
+         & "2026-12-12 00:00:05" & HT & "B" & HT & "J" & HT
+         & "k2|email+text|+1" & LF
+         & "k3" & HT & "sent 2026-12-12 10:00:00" & LF & "k4" & LF);
+      L.Open (Path);
+      Check (L.Sent_Since ("k1", Sat - 7)
+             and then not L.Sent_Since ("k1", Sat - 6), "last week's");
+      Check (L.Sent_Since ("k2", Sat) and then L.Sent_Since ("k2|text|+1", Sat)
+             and then not L.Sent_Since ("k2", Sat + 1), "this week's");
+      Check (L.Sent_Since ("k3", Sat), "day on an old line");
+      Check (L.Contains ("k4") and then not L.Sent_Since ("k4", Sat - 99),
+             "line without a day");
+      L.Add ("k1");
+      Check (L.Sent_Since ("k1", Today), "sent again");
+   end;
+
+   --  Days of the week. 2026-12-12 is a Saturday.
+   declare
+      use Schedule_Dates;
+      Saturday : constant Day_Number := From_Civil (2026, 12, 12);
+      Valid    : Boolean;
+      Day      : Weekday_Number;
+
+      procedure Expect (Text : String; Number : Weekday_Number) is
+      begin
+         Parse_Weekday (Text, Valid, Day);
+         Check (Valid and then Day = Number, "weekday " & Text);
+      end Expect;
+
+      procedure Reject (Text : String) is
+      begin
+         Parse_Weekday (Text, Valid, Day);
+         Check (not Valid, "not a weekday: " & Text);
+      end Reject;
+   begin
+      Expect ("Sunday", 0);
+      Expect (" saturday ", 6);
+      Expect ("Tues", 2);
+      Expect ("THU", 4);
+      Reject ("");
+      Reject ("S");
+      Reject ("day");
+      Reject ("Saturdays");
+      Reject ("12/12/2026");
+      Check (Next_Weekday (6, Saturday) = Saturday, "same day");
+      Check (Next_Weekday (0, Saturday) = Saturday + 1, "next day");
+      Check (Next_Weekday (5, Saturday) = Saturday + 6, "six days on");
+   end;
+
+   Check_Equal
+     (Reminder_Text.Fill ("{job}: {description}", "", "", "", 0,
+                          Job => "Job 1", Description => "Sweep"),
+      "Job 1: Sweep", "job placeholders");
 
    Check (Ada.Directories.Exists (Dir), "private directory");
    External_Tools.Remove_Directory (Dir);

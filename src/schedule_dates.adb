@@ -1,4 +1,5 @@
 with Ada.Calendar;
+with Ada.Characters.Handling;
 with Ada.Strings.Fixed;
 
 package body Schedule_Dates is
@@ -43,6 +44,40 @@ package body Schedule_Dates is
       Ada.Calendar.Split (Ada.Calendar.Clock, Year, Month, Day, Seconds);
       return From_Civil (Year, Month, Day);
    end Today;
+
+   --  1970-01-01 was a Thursday.
+   function Weekday_Of (Date : Day_Number) return Weekday_Number is
+     (Weekday_Number ((Integer (Date) + 4) mod 7));
+
+   procedure Parse_Weekday
+     (Value : String; Valid : out Boolean; Day : out Weekday_Number)
+   is
+      Text : constant String := Ada.Characters.Handling.To_Lower
+        (Ada.Strings.Fixed.Trim (Value, Ada.Strings.Both));
+
+      function Full_Name (N : Weekday_Number) return String is
+        (case N is
+            when 0 => "sunday", when 1 => "monday", when 2 => "tuesday",
+            when 3 => "wednesday", when 4 => "thursday", when 5 => "friday",
+            when 6 => "saturday");
+   begin
+      Valid := False;
+      Day := 0;
+      if Text'Length < 3 then
+         return;
+      end if;
+      for N in Weekday_Number loop
+         if Ada.Strings.Fixed.Index (Full_Name (N), Text) = 1 then
+            Valid := True;
+            Day := N;
+            return;
+         end if;
+      end loop;
+   end Parse_Weekday;
+
+   function Next_Weekday
+     (Day : Weekday_Number; From : Day_Number) return Day_Number is
+     (From + Day_Number ((Integer (Day) - Integer (Weekday_Of (From))) mod 7));
 
    function Days_In_Month (Year, Month : Integer) return Integer is
      (case Month is

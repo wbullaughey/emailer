@@ -10,6 +10,8 @@
 --     {days}   days until the scheduled date, e.g. "3"
 --     {tab}    the tab the schedule came from, e.g. "Camera"
 --     {short}  the date in brief, e.g. "Sun Oct 4", handy in a text
+--     {job}    the job, in a Static schedule
+--     {description}  the job's description, in a Static schedule
 --
 --  A file with no "Subject:" first line is all body, which suits the text
 --  templates, where there is no subject to send.
@@ -27,6 +29,9 @@ package Reminder_Text is
 
    function Default_Template return Template;
 
+   --  The default for a Static schedule, which names the job.
+   function Default_Job_Template return Template;
+
    function Load (Path : String) return Template;
 
    function Fill
@@ -36,6 +41,8 @@ package Reminder_Text is
       Date_Text  : String;
       Days_Until : Natural;
       Tab        : String := "";
-      Short_Date : String := "") return String;
+      Short_Date : String := "";
+      Job         : String := "";
+      Description : String := "") return String;
 
 end Reminder_Text;

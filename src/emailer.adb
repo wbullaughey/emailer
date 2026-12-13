@@ -54,7 +54,8 @@ procedure Emailer is
            & " naming the columns Name, URL and Mode, then one row per"
            & " schedule. URL is the schedule's Google Sheet, Name starts"
            & " its log lines, and Mode is Dynamic (dates that slide"
-           & " forward) or Static (a fixed set of dates). Rows without a"
+           & " forward) or Static (a column per job, each done on its own"
+           & " day of the week). Rows without a"
            & " URL are skipped.");
       Say ("");
       Say ("Settings are rows of an Options tab: column A the option name"
@@ -72,11 +73,17 @@ procedure Emailer is
       Say ("  EMAIL_COLUMN       column of email addresses");
       Say ("  FIRST_DATE_COLUMN  first column of dates; later columns"
            & " count too");
-      Say ("  DAYS_BEFORE        days before each date to send the email");
+      Say ("  FIRST_JOB_COLUMN   Static only, instead of FIRST_DATE_COLUMN:"
+           & " first column of job checkboxes. Each is headed by a job name,"
+           & " and the tab of that name has rows Description and Date, the"
+           & " Date being a day of the week");
+      Say ("  DAYS_BEFORE        days before each date to send the email"
+           & " (Static: 0 to 6, default 0, the day itself)");
       Say ("  RETURN_ADDRESS     Gmail address the email is sent from");
       Say ("  TEMPLATE_FILE      optional EMAIL_FILE or EMAIL_FILE:TEXT_FILE"
            & ", the templates for tabs that name none");
-      Say ("  NUMBER_TABS        how many tabs to watch");
+      Say ("  NUMBER_TABS        how many tabs to watch (Static: if omitted,"
+           & " the tab called Schedule)");
       Say ("  TAB_1, TAB_2, ...  one row for each tab, numbered 1 to"
            & " NUMBER_TABS: NAME, NAME:EMAIL_FILE or"
            & " NAME:EMAIL_FILE:TEXT_FILE");
@@ -98,12 +105,21 @@ procedure Emailer is
       Say ("  NOTIFY_START       TRUE to email ALERT_EMAIL on every start");
       Say ("  STATUS_TAB         tab to record when each schedule tab was"
            & " last checked");
-      Say ("  UNASSIGNED         EMAIL_FILE or EMAIL_FILE:TEXT_FILE, the"
-           & " templates for telling the alert recipients, or the first"
+      Say ("  UNASSIGNED_EMAIL   EMAIL_FILE, the"
+           & " template for telling the alert recipients, or the first"
            & " person on the tab if neither alert is set, that nobody is"
-           & " scheduled for a tab's next date");
-      Say ("  UNASSIGNED_EARLY   an earlier warning about the same empty"
-           & " date: DAYS:EMAIL_FILE or DAYS:EMAIL_FILE:TEXT_FILE");
+           & " scheduled for a tab's next date. Static: tells everyone on"
+           & " the tab that nobody is ticked for a job");
+      Say ("  UNASSIGNED_TEXT    TEXT_FILE, the shorter template for the same"
+           & " notice sent as a text (default: the UNASSIGNED_EMAIL body)");
+      Say ("  UNASSIGNED_EARLY_EMAIL  EMAIL_FILE, the template for an"
+           & " earlier warning to everyone on the tab about the same empty"
+           & " date (Static: the three UNASSIGNED_EARLY options are"
+           & " ignored)");
+      Say ("  UNASSIGNED_EARLY_TEXT   TEXT_FILE, its shorter template for"
+           & " texts (default: the UNASSIGNED_EARLY_EMAIL body)");
+      Say ("  UNASSIGNED_EARLY_DAYS   how many days ahead it is sent"
+           & " (default 10)");
       Say ("");
       Say ("The Options tab of the Scheduler sheet, for the whole program:");
       Say ("  TWILIO_SID         Twilio account, with TWILIO_AUTH_TOKEN set");
@@ -167,6 +183,7 @@ procedure Emailer is
    Name_Column    : Google_Sheets.Column_Number := 1;
    Email_Column   : Google_Sheets.Column_Number := 1;
    Date_Column    : Google_Sheets.Column_Number := 1;
+   Job_Column     : Natural := 0;   --  first job column (Static); 0: not given
    Days_Before    : Natural := 0;
    Return_Address : Unbounded_String;
    --  The wording for one kind of message: what the email says, and what
@@ -236,7 +253,7 @@ procedure Emailer is
 
    --  Message sent to the alert recipients -- or the first person on the tab
    --  when no alert is set -- when the next date on a tab has nobody scheduled
-   --  for it. Off unless --unassigned names a file.
+   --  for it. Off unless UNASSIGNED_EMAIL names a file.
    Unassigned     : Message_Set;
    Has_Unassigned : Boolean := False;
 
@@ -376,6 +393,8 @@ procedure Emailer is
          Email_Column := To_Column_Number (Value);
       elsif Name = "FIRST_DATE_COLUMN" then
          Date_Column := To_Column_Number (Value);
+      elsif Name = "FIRST_JOB_COLUMN" then
+         Job_Column := To_Column_Number (Value);
       elsif Name = "DAYS_BEFORE" then
          begin
             Days_Before := Natural'Value (Value);
@@ -454,20 +473,42 @@ procedure Emailer is
       elsif Name = "STATUS_TAB" then
          Status_Tab := To_Unbounded_String (Value);
       elsif Name = "UNASSIGNED" then
-         Unassigned := Messages_From (Field (Value, 1), Field (Value, 2));
+         raise Usage_Error with
+           "UNASSIGNED is now two rows: UNASSIGNED_EMAIL for the email file"
+           & " and UNASSIGNED_TEXT for the text file";
+      elsif Name = "UNASSIGNED_EMAIL" then
+         Unassigned.Email_Text := Reminder_Text.Load (Message_Path (Value));
          Has_Unassigned := True;
+      elsif Name = "UNASSIGNED_TEXT" then
+         Unassigned.Text_Text := Reminder_Text.Load (Message_Path (Value));
+         Unassigned.Has_Text := True;
+      elsif Mode_Folder = "static"
+        and then (Name = "UNASSIGNED_EARLY"
+                  or else Name = "UNASSIGNED_EARLY_DAYS"
+                  or else Name = "UNASSIGNED_EARLY_EMAIL"
+                  or else Name = "UNASSIGNED_EARLY_TEXT")
+      then
+         null;   --  a Static schedule has no early warning
       elsif Name = "UNASSIGNED_EARLY" then
-         --  The number of days ahead, then the email and text templates.
+         raise Usage_Error with
+           "UNASSIGNED_EARLY is now three rows: UNASSIGNED_EARLY_DAYS for the"
+           & " number of days, UNASSIGNED_EARLY_EMAIL for the email file and"
+           & " UNASSIGNED_EARLY_TEXT for the text file";
+      elsif Name = "UNASSIGNED_EARLY_DAYS" then
          begin
-            Early_Days := Natural'Value (Field (Value, 1));
+            Early_Days := Natural'Value (Value);
          exception
             when Constraint_Error =>
                raise Usage_Error with
-                 "UNASSIGNED_EARLY needs a whole number of days in its"
-                 & " first value, not """ & Value & """";
+                 "UNASSIGNED_EARLY_DAYS needs a whole number of days, not """
+                 & Value & """";
          end;
-         Early := Messages_From (Field (Value, 2), Field (Value, 3));
+      elsif Name = "UNASSIGNED_EARLY_EMAIL" then
+         Early.Email_Text := Reminder_Text.Load (Message_Path (Value));
          Has_Early := True;
+      elsif Name = "UNASSIGNED_EARLY_TEXT" then
+         Early.Text_Text := Reminder_Text.Load (Message_Path (Value));
+         Early.Has_Text := True;
       elsif Name = "HEARTBEAT" then
          begin
             Heartbeat_Days := Positive'Value (Value);
@@ -580,9 +621,14 @@ procedure Emailer is
            "Scheduler sheet: " & Exception_Message (E);
    end Parse_Command_Line;
 
+   --  How a schedule is laid out. Dynamic: date columns that slide forward,
+   --  rolled by the Apps Script. Static: one column per job; the job's own
+   --  tab gives its description and the day of the week it is done.
+   type Schedule_Mode is (Dynamic, Static);
+
    --  Check the settings just read for one schedule, and turn its TAB_N
    --  rows into the tabs to watch.
-   procedure Finish_Schedule_Settings is
+   procedure Finish_Schedule_Settings (Mode : Schedule_Mode) is
    begin
       --  FROM replaces the sheet's return address for one-off --tell runs.
       if Tell and then From_Option /= Null_Unbounded_String then
@@ -595,7 +641,24 @@ procedure Emailer is
            & To_String (Return_Address) & """";
       end if;
 
-      if Number_Tabs = 0 then
+      if Mode = Static then
+         if Job_Column = 0 then
+            raise Usage_Error with
+              "a Static schedule's Options tab needs a FIRST_JOB_COLUMN row";
+         elsif Days_Before > 6 then
+            raise Usage_Error with
+              "DAYS_BEFORE must be 0 to 6 in a Static schedule, whose jobs"
+              & " repeat every week";
+         end if;
+      end if;
+
+      if Mode = Static and then Number_Tabs = 0 and then Tab_Specs.Is_Empty
+      then
+         --  No tabs named: watch the one called Schedule.
+         Tabs.Append (Tab_Setting'(Name     =>
+                                     To_Unbounded_String ("Schedule"),
+                                   Template => Template));
+      elsif Number_Tabs = 0 then
          raise Usage_Error with
            "the Options tab needs a NUMBER-TABS row saying how many tabs to"
            & " watch";
@@ -634,6 +697,17 @@ procedure Emailer is
             end if;
          end;
       end loop;
+
+      if Unassigned.Has_Text and then not Has_Unassigned then
+         raise Usage_Error with
+           "UNASSIGNED_TEXT also needs UNASSIGNED_EMAIL, for people who are"
+           & " emailed";
+      end if;
+      if Early.Has_Text and then not Has_Early then
+         raise Usage_Error with
+           "UNASSIGNED_EARLY_TEXT also needs UNASSIGNED_EARLY_EMAIL, for"
+           & " people who are emailed";
+      end if;
 
       if Alert_Phone /= Null_Unbounded_String
         and then (Twilio_Sid = Null_Unbounded_String
@@ -754,6 +828,29 @@ procedure Emailer is
       end if;
    end Wants;
 
+   --  Record in the sent log that Who was sent the message Key on Channel.
+   --  About describes it for people reading the log. An email's line is held
+   --  until Sent.Write_Held, in case a text follows.
+   procedure Record_Sent
+     (Who        : Person;
+      Channel    : Channel_Kind;
+      Key, About : String)
+   is
+      Name : constant String :=
+        (if Who.Name /= Null_Unbounded_String then To_String (Who.Name)
+         elsif Who.Address = Alert_Address then "alert recipient"
+         else To_String (Who.Address));
+   begin
+      case Channel is
+         when By_Email =>
+            Sent.Add_Email (Key, Name, About);
+         when By_Text =>
+            Sent.Add_Text
+              (Key, Twilio_Sms.To_E164 (To_String (Who.Phone)),
+               Name, About);
+      end case;
+   end Record_Sent;
+
    --  Send_Day is the day the email goes out: today for real sends, and
    --  for a dry run the day it will be sent, so the text reads as it will.
    procedure Send_Reminder
@@ -762,7 +859,9 @@ procedure Emailer is
       Who           : Person;
       Channel       : Channel_Kind;
       Date          : Schedule_Dates.Day_Number;
-      Send_Day      : Schedule_Dates.Day_Number)
+      Send_Day      : Schedule_Dates.Day_Number;
+      Job           : String := "";
+      Description   : String := "")
    is
       Pattern   : constant Reminder_Text.Template :=
         (if Channel = By_Text and then Messages.Has_Text
@@ -775,10 +874,10 @@ procedure Emailer is
       To_Name   : constant String := (if Name = "" then Address else Name);
       Subject   : constant String := Reminder_Text.Fill
         (To_String (Pattern.Subject), To_Name, Address, Date_Text, Days, Tab,
-         Short);
+         Short, Job, Description);
       Body_Text : constant String := Reminder_Text.Fill
         (To_String (Pattern.Body_Text), To_Name, Address, Date_Text, Days, Tab,
-         Short);
+         Short, Job, Description);
 
       --  Print the message for a dry run, indented under its log line.
       procedure Show_Body is
@@ -928,7 +1027,8 @@ procedure Emailer is
                To_Address   => To_Address,
                Subject      => Subject,
                Body_Text    => Body_Text);
-            Sent.Add (Key);
+            Sent.Add (Key, (if To_Name = "" then To_Address else To_Name),
+                      "failure report, by email");
             Log ("reported" & Natural'Image (Count) & " problems to "
                  & To_Address);
          exception
@@ -958,7 +1058,8 @@ procedure Emailer is
                        & Today & ":" & ASCII.LF & To_String (Lines)
                        & "Still failing after 10 minutes. See the log on"
                        & " the Mac.");
-                  Sent.Add (Text_Key);
+                  Sent.Add (Text_Key, "alert recipient",
+                            "failure report, by text");
                   Log ("texted" & Natural'Image (Count) & " problems to "
                        & To_String (Alert_Phone));
                exception
@@ -1135,7 +1236,7 @@ procedure Emailer is
       Send_Note ("emailer is running",
                  "This note repeats every" & Natural'Image (Heartbeat_Days)
                  & " days." & ASCII.LF);
-      Sent.Add (Key);
+      Sent.Add (Key, "alert recipient", "still-running note, by email");
       Log ("sent the still-running note to " & To_String (Alert_Address));
    exception
       when E : others =>
@@ -1565,7 +1666,7 @@ procedure Emailer is
                        & ASCII.LF & ASCII.LF
                        & "If you are not sure which address is on the"
                        & " schedule, reply to this email." & ASCII.LF);
-                  Sent.Add (Key);
+                  Sent.Add (Key, Address, "asked to redo the form, by email");
                   Log ("asked " & Address & " to fill in the form again");
                end if;
             end if;
@@ -1712,6 +1813,8 @@ procedure Emailer is
                        Spreadsheet_Id (Book) & "|" & Tab_Name (Schedule)
                        & "|" & Ada.Characters.Handling.To_Lower (Address)
                        & "|" & Schedule_Dates.Iso_Image (P.Date);
+                     About   : constant String :=
+                       Tab & " for " & Schedule_Dates.Iso_Image (P.Date);
                      Key     : constant String :=
                        Base & (if Channel = By_Text then "|text" else "");
                   begin
@@ -1726,7 +1829,7 @@ procedure Emailer is
                         Send_Reminder (Tab, Messages, P, Channel, P.Date,
                                        Send_Day);
                         if not Dry_Run then
-                           Sent.Add (Key);
+                           Record_Sent (P, Channel, Base, About);
                         end if;
                         Sent_Count := Sent_Count + 1;
                      end if;
@@ -1760,7 +1863,7 @@ procedure Emailer is
                               Send_Reminder (Tab, Messages, P, By_Email,
                                              P.Date, Send_Day);
                               if not Dry_Run then
-                                 Sent.Add (Base);
+                                 Record_Sent (P, By_Email, Base, About);
                               end if;
                               Sent_Count := Sent_Count + 1;
                            exception
@@ -1782,13 +1885,14 @@ procedure Emailer is
                         end if;
                   end;
                end loop;
+               Sent.Write_Held;
             end if;
          end;
       end loop;
 
       --  Nobody signed up for the tab's next date: warn everyone on the tab
-      --  early (--unassigned-early), and at the reminders' own lead time tell
-      --  the alert recipients (--unassigned).
+      --  early (UNASSIGNED_EARLY_EMAIL), and at the reminders' own lead time
+      --  tell the alert recipients (UNASSIGNED_EMAIL).
       if (Has_Unassigned or else Has_Early) and then not People.Is_Empty then
          declare
             Widest    : Natural := 0;
@@ -1818,6 +1922,11 @@ procedure Emailer is
                  Spreadsheet_Id (Book) & "|" & Tab & "|"
                  & Ada.Characters.Handling.To_Lower (Address) & "|"
                  & Schedule_Dates.Iso_Image (Next_Date) & "|" & Marker;
+               About      : constant String :=
+                 Tab & " for " & Schedule_Dates.Iso_Image (Next_Date)
+                 & ", nobody signed up"
+                 & (if Marker = "unassigned-early" then " (early warning)"
+                    else "");
             begin
                if Days_Until <= Ahead
                  and then Days_Until > Schedule_Dates.Day_Number (After)
@@ -1844,7 +1953,7 @@ procedure Emailer is
                            Send_Reminder (Tab, Messages, Who, Channel,
                                           Next_Date, Send_Day);
                            if not Dry_Run then
-                              Sent.Add (Key);
+                              Record_Sent (Who, Channel, Base, About);
                            end if;
                            Sent_Count := Sent_Count + 1;
                         end if;
@@ -1873,7 +1982,8 @@ procedure Emailer is
                                  Send_Reminder (Tab, Messages, Who, By_Email,
                                                 Next_Date, Send_Day);
                                  if not Dry_Run then
-                                    Sent.Add (Base);
+                                    Record_Sent
+                                   (Who, By_Email, Base, About);
                                  end if;
                                  Sent_Count := Sent_Count + 1;
                               exception
@@ -1893,6 +2003,7 @@ procedure Emailer is
                            end if;
                      end;
                   end loop;
+                  Sent.Write_Held;
                end if;
             end Notify;
          begin
@@ -1948,6 +2059,9 @@ procedure Emailer is
                      Base : constant String :=
                        Spreadsheet_Id (Book) & "|" & Tab & "|unassigned|"
                        & Schedule_Dates.Iso_Image (Next_Date);
+                     About : constant String :=
+                       Tab & " for " & Schedule_Dates.Iso_Image (Next_Date)
+                       & ", nobody signed up";
                      Who  : constant Person :=
                        (Name      => Null_Unbounded_String,
                         Address   => Alert_Address,
@@ -1981,7 +2095,8 @@ procedure Emailer is
                               Send_Reminder (Tab, Unassigned, Who, By_Email,
                                              Next_Date, Send_Day);
                               if not Dry_Run then
-                                 Sent.Add (Base);
+                                 Record_Sent
+                                   (Who, By_Email, Base, About);
                               end if;
                               Sent_Count := Sent_Count + 1;
                            exception
@@ -2000,7 +2115,8 @@ procedure Emailer is
                               Send_Reminder (Tab, Unassigned, Who, By_Text,
                                              Next_Date, Send_Day);
                               if not Dry_Run then
-                                 Sent.Add (Base & "|text");
+                                 Record_Sent
+                                   (Who, By_Text, Base, About);
                               end if;
                               Sent_Count := Sent_Count + 1;
                            exception
@@ -2015,6 +2131,7 @@ procedure Emailer is
                                       & Exception_Message (E));
                            end;
                         end if;
+                        Sent.Write_Held;
                      end if;
                   end;
                end if;
@@ -2044,12 +2161,277 @@ procedure Emailer is
    end Check_Schedule;
 
    ---------------------------------------------------------------------
-   --  Schedules: one per row of the Scheduler sheet's Schedules tab
+   --  Static schedules: a column of checkboxes for each job
    ---------------------------------------------------------------------
 
-   --  How a schedule's dates are kept. Dynamic: the dates slide forward,
-   --  rolled by the Apps Script. Static: a fixed set of dates.
-   type Schedule_Mode is (Dynamic, Static);
+   --  Check one tab of a Static schedule. Each row with an email address is
+   --  a person, and each column from Job_Column on is a job, named by the
+   --  nearest text above the first person. The tab with the job's name gives
+   --  its Description and, as Date, the day of the week it is done. Everyone
+   --  ticked for a job hears about it once a week.
+   --
+   --  Unlike Check_Schedule, rows sharing an address are separate people.
+   procedure Check_Jobs (Book     : Google_Sheets.Spreadsheet;
+                         Schedule : Google_Sheets.Sheet;
+                         Messages : Message_Set)
+   is
+      use Google_Sheets;
+      Tab    : constant String := Tab_Name (Schedule);
+      Data   : constant Grid := Read_All (Schedule, Unformatted);
+      Today  : constant Schedule_Dates.Day_Number := Schedule_Dates.Today;
+      People : Person_Vectors.Vector;
+      Widest : Natural := 0;
+      Shown  : Text_Sets.Set;   --  keys a dry run has shown this check
+      Sent_Count, Failed : Natural := 0;
+
+      --  The name of the job in Column, or "" when the column has none.
+      function Job_Name (Column : Column_Number) return String is
+      begin
+         for Row in reverse 1 .. People.First_Element.Row - 1 loop
+            declare
+               Text : constant String := Trim (Data.Cell (Row, Column));
+            begin
+               if Text /= "" and then Text /= "TRUE" and then Text /= "FALSE"
+               then
+                  return Text;
+               end if;
+            end;
+         end loop;
+         return "";
+      end Job_Name;
+
+      --  Record a failure in the log, and for the daily report.
+      procedure Fail (Message : String) is
+      begin
+         Failed := Failed + 1;
+         Log (Tab & ": " & Message);
+         Note_Problem (Tab & ": " & Message);
+      end Fail;
+
+      --  Send Who a message about Job on each channel they want, when Date is
+      --  at most Ahead days away. Key identifies it in the sent log; a text's
+      --  entry also has the number, as people can share an email address. Note
+      --  is added to the description there.
+      procedure Deliver
+        (Who              : Person;
+         Messages         : Message_Set;
+         Job, Description : String;
+         Date             : Schedule_Dates.Day_Number;
+         Ahead            : Integer;
+         Key              : String;
+         Note             : String := "")
+      is
+         Send_Day : constant Schedule_Dates.Day_Number :=
+           (if Dry_Run
+            then Schedule_Dates.Day_Number'Max
+                   (Today, Date - Schedule_Dates.Day_Number (Ahead))
+            else Today);
+         Days     : constant Integer := Integer (Date - Send_Day);
+
+         --  The same Key is used every week. A message sent since this day
+         --  was about Date; one for the week before went out by Date - 7.
+         Week_Start : constant Schedule_Dates.Day_Number := Date - 6;
+
+         Target   : constant String :=
+           To_String (Who.Address) & " about " & Job;
+
+         procedure Send (Channel : Channel_Kind) is
+            Full_Key : constant String :=
+              Key & (if Channel = By_Text
+                     then "|text|" & Twilio_Sms.To_E164 (To_String (Who.Phone))
+                     else "");
+         begin
+            if Shown.Contains (Full_Key) then
+               null;
+            elsif Sent.Sent_Since (Full_Key, Week_Start) then
+               if Dry_Run then
+                  Log (Tab & ": already sent to " & Target & " for "
+                       & Schedule_Dates.Long_Image (Date)
+                       & (if Channel = By_Text then " (text)" else ""));
+               end if;
+            else
+               Send_Reminder (Tab, Messages, Who, Channel, Date, Send_Day,
+                              Job, Description);
+               if Dry_Run then
+                  Shown.Include (Full_Key);
+               else
+                  Record_Sent
+                    (Who, Channel, Key,
+                     Job
+                     & (if Description = "" then ""
+                        else " (" & Description & ")")
+                     & Note);
+               end if;
+               Sent_Count := Sent_Count + 1;
+            end if;
+         end Send;
+      begin
+         if Days > Ahead then
+            return;
+         end if;
+         for Channel in Channel_Kind loop
+            begin
+               if Wants (Who, Channel) then
+                  Send (Channel);
+               end if;
+            exception
+               when E : Gmail_Smtp.Send_Error | Twilio_Sms.Sms_Unavailable =>
+                  Fail ("could not reach " & Target & ": "
+                        & Exception_Message (E));
+               when E : Twilio_Sms.Sms_Error =>
+                  --  The number is no good, so email instead, unless the
+                  --  email has gone already.
+                  Fail ("could not text " & Target & ": "
+                        & Exception_Message (E));
+                  if not Sent.Sent_Since (Key, Week_Start) then
+                     begin
+                        Send (By_Email);
+                     exception
+                        when F : Gmail_Smtp.Send_Error =>
+                           Fail ("the email to " & Target & " also failed: "
+                                 & Exception_Message (F));
+                     end;
+                  end if;
+            end;
+         end loop;
+         Sent.Write_Held;
+      end Deliver;
+
+      --  How the sent log's entries for Who begin. The name is included
+      --  because people can share an email address.
+      function Person_Key (Who : Person) return String is
+        (Spreadsheet_Id (Book) & "|" & Tab & "|"
+         & Ada.Characters.Handling.To_Lower
+             (To_String (Who.Address) & "|" & To_String (Who.Name)));
+
+      --  Nobody is ticked for Job: tell everyone on the tab, so anyone can
+      --  take it.
+      procedure Report_Empty
+        (Job, Description : String;
+         Date             : Schedule_Dates.Day_Number;
+         Key_End          : String) is
+      begin
+         if Has_Unassigned then
+            for P of People loop
+               Deliver (P, Unassigned, Job, Description, Date,
+                        Ahead => Days_Before,
+                        Key   => Person_Key (P) & Key_End & "|unassigned",
+                        Note  => ", nobody signed up");
+            end loop;
+         end if;
+      end Report_Empty;
+
+      procedure Check_Job (Column : Column_Number; Job : String) is
+         Job_Tab     : constant Sheet := Open (Book, Job);
+         Details     : constant Grid := Read_All (Job_Tab, Formatted);
+         Description : Unbounded_String;
+         Day_Text    : Unbounded_String;
+         Valid       : Boolean;
+         Day         : Schedule_Dates.Weekday_Number;
+         Taken       : Boolean := False;
+      begin
+         for Row in 1 .. Details.Row_Count loop
+            declare
+               Label : constant String := Ada.Characters.Handling.To_Lower
+                 (Trim (Details.Cell (Row, 1)));
+               Value : constant Unbounded_String :=
+                 To_Unbounded_String (Trim (Details.Cell (Row, 2)));
+            begin
+               if Label = "description" then
+                  Description := Value;
+               elsif Label = "date" then
+                  Day_Text := Value;
+               end if;
+            end;
+         end loop;
+
+         Schedule_Dates.Parse_Weekday (To_String (Day_Text), Valid, Day);
+         if not Valid then
+            Fail ("the """ & Job & """ tab needs a Date row with a day of the"
+                  & " week, not """ & To_String (Day_Text) & """");
+            return;
+         end if;
+
+         declare
+            Date    : constant Schedule_Dates.Day_Number :=
+              Schedule_Dates.Next_Weekday (Day, From => Today);
+            Key_End : constant String := "|" & Job;
+         begin
+            for P of People loop
+               if Trim (Data.Cell (P.Row, Column)) = "TRUE" then
+                  Taken := True;
+                  Deliver
+                    (P, Messages, Job, To_String (Description), Date,
+                     Ahead => Days_Before,
+                     Key   => Person_Key (P) & Key_End);
+               end if;
+            end loop;
+            if not Taken then
+               Report_Empty (Job, To_String (Description), Date, Key_End);
+            end if;
+         end;
+      end Check_Job;
+
+   begin
+      for Row in 1 .. Data.Row_Count loop
+         Widest := Natural'Max (Widest, Data.Column_Count (Row));
+         if Looks_Like_Address (Trim (Data.Cell (Row, Email_Column))) then
+            declare
+               function Text (Column : Column_Number) return Unbounded_String
+               is (To_Unbounded_String (Trim (Data.Cell (Row, Column))));
+               Consent : constant String := Ada.Characters.Handling.To_Lower
+                 (To_String (Text (Consent_Column)));
+            begin
+               People.Append
+                 (Person'(Name      => Text (Name_Column),
+                          Address   => Text (Email_Column),
+                          Phone     => Text (Phone_Column),
+                          Prefers   => Text (Prefer_Column),
+                          Consented => Consent = "true"
+                                       or else Consent = "yes",
+                          Row       => Row,
+                          others    => <>));
+            end;
+         end if;
+      end loop;
+
+      if not People.Is_Empty then
+         for Column in Job_Column .. Widest loop
+            declare
+               Job : constant String := Job_Name (Column);
+            begin
+               if Job /= "" then
+                  Check_Job (Column, Job);
+               end if;
+            exception
+               --  One job's missing tab must not stop the others.
+               when E : Sheets_Error =>
+                  Fail ("job """ & Job & """: " & Exception_Message (E));
+            end;
+         end loop;
+      end if;
+
+      if not Summarized.Contains (Tab)
+        or else Sent_Count > 0 or else Failed > 0
+      then
+         Log (Tab & ": checked" & Natural'Image (Natural (People.Length))
+              & (if People.Last_Index = 1 then " person:" else " people:")
+              & Natural'Image (Sent_Count)
+              & (if Dry_Run then " would be sent" else " sent")
+              & "," & Natural'Image (Failed) & " failed");
+      end if;
+      Summarized.Include (Tab);
+      if not Dry_Run and then Status_Tab /= Null_Unbounded_String then
+         Record_Send (Book, Tab);
+      end if;
+      if Failed > 0 and then Once then
+         Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+      end if;
+   end Check_Jobs;
+
+   ---------------------------------------------------------------------
+   --  Schedules: one per row of the Scheduler sheet's Schedules tab
+   ---------------------------------------------------------------------
 
    --  Everything that belongs to one schedule: its settings, from its own
    --  Options tab, and what the program remembers about it between cycles.
@@ -2062,6 +2444,7 @@ procedure Emailer is
       Name_Column     : Google_Sheets.Column_Number;
       Email_Column    : Google_Sheets.Column_Number;
       Date_Column     : Google_Sheets.Column_Number;
+      Job_Column      : Natural;
       Days_Before     : Natural;
       Return_Address  : Unbounded_String;
       Template        : Message_Set;
@@ -2107,6 +2490,7 @@ procedure Emailer is
       Target.Name_Column := Name_Column;
       Target.Email_Column := Email_Column;
       Target.Date_Column := Date_Column;
+      Target.Job_Column := Job_Column;
       Target.Days_Before := Days_Before;
       Target.Return_Address := Return_Address;
       Target.Template := Template;
@@ -2148,6 +2532,7 @@ procedure Emailer is
       Name_Column := Source.Name_Column;
       Email_Column := Source.Email_Column;
       Date_Column := Source.Date_Column;
+      Job_Column := Source.Job_Column;
       Days_Before := Source.Days_Before;
       Return_Address := Source.Return_Address;
       Template := Source.Template;
@@ -2243,21 +2628,21 @@ procedure Emailer is
                     Label & ": Mode must be Dynamic or Static, not """
                     & Trim (Data.Cell (Row, Mode_At)) & """";
                end if;
-               --  A Static schedule is not run yet, so its Options tab is
-               --  not read either.
-               if Entry_For.Mode = Dynamic then
-                  begin
-                     Mode_Folder := To_Unbounded_String
-                       (Ada.Characters.Handling.To_Lower
-                          (Entry_For.Mode'Image));
-                     Read_Options (Sheet_Url, Global => False);
-                     Finish_Schedule_Settings;
-                  exception
-                     when E : Usage_Error | Sheets_Error =>
-                        raise Usage_Error with
-                          Label & ": " & Exception_Message (E);
-                  end;
+               if Entry_For.Mode = Static then
+                  Template := (Email_Text =>
+                                 Reminder_Text.Default_Job_Template,
+                               others     => <>);
                end if;
+               begin
+                  Mode_Folder := To_Unbounded_String
+                    (Ada.Characters.Handling.To_Lower (Entry_For.Mode'Image));
+                  Read_Options (Sheet_Url, Global => False);
+                  Finish_Schedule_Settings (Entry_For.Mode);
+               exception
+                  when E : Usage_Error | Sheets_Error =>
+                     raise Usage_Error with
+                       Label & ": " & Exception_Message (E);
+               end;
                Save (Entry_For);
                Entry_For.Name := To_Unbounded_String (Label);
                Schedules.Append (Entry_For);
@@ -2278,9 +2663,9 @@ procedure Emailer is
    --  Running a schedule, according to its Mode
    ---------------------------------------------------------------------
 
-   --  A Dynamic schedule, already loaded: send what is due on each of its
-   --  tabs, then the notes and reports that follow a check.
-   procedure Check_Dynamic_Schedule is
+   --  A schedule, already loaded: send what is due on each of its tabs, then
+   --  the notes and reports that follow a check.
+   procedure Run_Schedule (Mode : Schedule_Mode) is
       --  Reads only the key file; problems here are fatal.
       Book : constant Google_Sheets.Spreadsheet :=
         Google_Sheets.Open (To_String (Url));
@@ -2300,10 +2685,16 @@ procedure Emailer is
                      else Wanted));
             begin
                Sync_From_Responses (Schedule);
-               Check_Schedule (Book, Schedule, Setting.Template);
+               case Mode is
+                  when Dynamic =>
+                     Check_Schedule (Book, Schedule, Setting.Template);
+                  when Static =>
+                     Check_Jobs (Book, Schedule, Setting.Template);
+               end case;
             end;
          exception
             when E : others =>
+               Sent.Write_Held;
                Log ((if Wanted = "" then "" else Wanted & ": ")
                     & Exception_Message (E));
                Note_Problem ((if Wanted = "" then "" else Wanted & ": ")
@@ -2331,23 +2722,13 @@ procedure Emailer is
       Send_Start_Notice;
       Report_Problems (Book);
       Send_Heartbeat (Book);
-   end Check_Dynamic_Schedule;
-
-   --  A Static schedule: a fixed set of dates. Not done yet; such a
-   --  schedule is listed but nothing is sent for it.
-   procedure Check_Static_Schedule is
-   begin
-      null;
-   end Check_Static_Schedule;
+   end Run_Schedule;
 
    --  One check of one schedule, done the way its Mode says.
    procedure Check (Each : in out Schedule) is
    begin
       Load (Each);
-      case Each.Mode is
-         when Dynamic => Check_Dynamic_Schedule;
-         when Static  => Check_Static_Schedule;
-      end case;
+      Run_Schedule (Each.Mode);
       Save (Each);
    end Check;
 
@@ -2422,11 +2803,12 @@ begin
          when Dynamic =>
             Log ("schedule " & To_String (Url) & " (Dynamic), sending"
                  & Natural'Image (Days_Before) & " days before each date");
-            Send_Start_Notice;
          when Static =>
-            Log ("schedule " & To_String (Url)
-                 & " (Static): not handled yet, so nothing is sent for it");
+            Log ("schedule " & To_String (Url) & " (Static), sending"
+                 & Natural'Image (Days_Before)
+                 & " days before each job's day of the week");
       end case;
+      Send_Start_Notice;
       Save (Each);
    end loop;
    Log_Prefix := Null_Unbounded_String;

@@ -38,15 +38,50 @@ export GMAIL_APP_PASSWORD='abcd efgh ijkl mnop'
   that day, it catches up. After that date passes, the person's following
   date becomes the next one.
 - Sent reminders are recorded in `~/.emailer/sent.log`, so restarts don't
-  resend them. Delete a line to send that reminder again.
+  resend them. Each line has the date and time it was sent, the person's name,
+  a description, and the record the program itself reads. A message sent by
+  both email and text has one line, ending `email+text` and the phone number. A
+  text alone ends `text` and the number, and an email alone has neither. Delete
+  a line to send that reminder again.
 
 Who hears about a date, in order:
 
 | when | who | condition |
 |---|---|---|
-| DAYS days ahead (`--unassigned-early`) | everyone on the tab | no box ticked for that date |
+| DAYS days ahead (`UNASSIGNED_EARLY_DAYS`, `UNASSIGNED_EARLY_EMAIL`) | everyone on the tab | no box ticked for that date |
 | DAYS_BEFORE days ahead | the people with a box ticked | one email each |
-| DAYS_BEFORE days ahead (`--unassigned`) | the alert recipients (`--alert-email`, `--alert-text`), or the first person on the tab if neither is set | still no box ticked |
+| DAYS_BEFORE days ahead (`UNASSIGNED_EMAIL`) | the alert recipients (`--alert-email`, `--alert-text`), or the first person on the tab if neither is set | still no box ticked |
+
+## Static schedules
+
+A schedule whose Mode is Static on the Scheduler's Schedules tab has a column
+for each job instead of a column for each date. Jobs repeat every week.
+
+- The Options tab gives `FIRST_JOB_COLUMN` in place of `FIRST_DATE_COLUMN`.
+  Without `NUMBER_TABS`, the tab called `Schedule` is read.
+- Each row with an email address is a person. Rows sharing an address are
+  separate people. A ticked checkbox gives that person the column's job.
+- A job column is headed by the job's name, and there is a tab of that name
+  of name and value pairs, the name in column A and the value in column B:
+  `Description`, and `Date`, a day of the week such as `Saturday`. Row 1 can be
+  column headings. The description also appears in the sent log.
+- Everyone ticked for a job gets one message a week for it, `DAYS_BEFORE` days
+  ahead of that day: 0 to 6, and 0, the day itself, if not given. Somebody
+  ticked after the message time hears at the next check, up to the end of the
+  day.
+- The sent log has no job date. A message counts as sent for this week's job
+  when its line's time is no more than 6 days before the job's day. So if a
+  job's day is changed after its messages went out, they are not sent again
+  that week.
+- Rows with the same name and address count as one person when messages are
+  sent, so nobody gets the same message twice.
+- When nobody is ticked for a job, the `UNASSIGNED_EMAIL` notice goes to everyone on
+  the tab, by email or text (`UNASSIGNED_TEXT`) as each prefers, at the same
+  time reminders would. Without an `UNASSIGNED_EMAIL` row no such message is sent. The
+  `UNASSIGNED_EARLY_` options are ignored.
+- `--tell` covers Dynamic schedules only.
+
+Message files are in the `static` subfolder of `FOLDER`.
 
 ## Message text
 
@@ -65,6 +100,7 @@ You are ushering on {date}.
 Placeholders: `{name}`, `{email}`, `{date}` (Sunday, September 20, 2026),
 `{when}` (today / tomorrow / in 3 days), `{days}`, `{tab}` (the tab name,
 so one template can serve several tabs).
+In a Static schedule there are also `{job}` and `{description}`.
 
 ## Form answers
 
@@ -93,9 +129,12 @@ email.
 |---|---|
 | `--tab=NAME` | a tab to watch; repeat it for several tabs. Without it, the tab named by the URL is used |
 | `--tab=NAME:FILE` | the same, but that tab uses its own template file |
-| `--unassigned=FILE` | template for telling the alert recipients (`--alert-email` and `--alert-text`) — or the first person on the tab when neither alert is set — that nobody is scheduled for a tab's next date. Sent at the same lead time as reminders, once per tab per date. Without this option, no such message is sent |
+| `UNASSIGNED_EMAIL` (Options tab) | email template for telling the alert recipients (`--alert-email` and `--alert-text`) — or the first person on the tab when neither alert is set — that nobody is scheduled for a tab's next date. Sent at the same lead time as reminders, once per tab per date. Without this option, no such message is sent |
+| `UNASSIGNED_TEXT` (Options tab) | shorter template for the same notice sent as a text. Without it, texts use the body of `UNASSIGNED_EMAIL`, which must also be given |
 | `--status-tab=NAME` | tab holding one row per schedule tab: its name in column A, the date and time the program last checked it in column B, updated on every check, and in column C a note with the build that is running (rewritten after each rebuild). The Apps Script that rolls the dates reads column B |
-| `--unassigned-early=DAYS:FILE` | an earlier warning about the same empty date, DAYS ahead, sent to **everyone** on the tab so anyone can take it. It only goes out while the date is further off than DAYS_BEFORE, so it never lands on the same day as the `--unassigned` message |
+| `UNASSIGNED_EARLY_DAYS` (Options tab) | how many days ahead the early warning goes out (default 10) |
+| `UNASSIGNED_EARLY_TEXT` (Options tab) | shorter template for the early warning sent as a text. Without it, texts use the body of `UNASSIGNED_EARLY_EMAIL`, which must also be given |
+| `UNASSIGNED_EARLY_EMAIL` (Options tab) | email template for an earlier warning about the same empty date, `UNASSIGNED_EARLY_DAYS` ahead, sent to **everyone** on the tab so anyone can take it. It only goes out while the date is further off than DAYS_BEFORE, so it never lands on the same day as the `UNASSIGNED_EMAIL` notice |
 | `--phone-column=COL` | column of phone numbers (default C) |
 | `--prefer-column=COL` | column saying Email, Text, Both or None (default D). An empty or unrecognised cell means email |
 | `--twilio-sid=AC…` | Twilio account SID; the auth token comes from `TWILIO_AUTH_TOKEN` |

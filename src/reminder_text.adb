@@ -14,6 +14,13 @@ package body Reminder_Text is
           & "This is a reminder that you are scheduled for {date} ({when})."
           & LF)));
 
+   function Default_Job_Template return Template is
+     ((Subject   => To_Unbounded_String ("Reminder: {job} on {date}"),
+       Body_Text => To_Unbounded_String
+         ("Hello {name}," & LF & LF
+          & "This is a reminder that you are scheduled for {job} on {date}"
+          & " ({when})." & LF & LF & "{description}" & LF)));
+
    --  Read_File is called here, not in a declaration, so that a missing
    --  file reaches the handler below instead of escaping as Tool_Error.
    function Read_Template_File (Path : String) return String is
@@ -68,7 +75,9 @@ package body Reminder_Text is
       Date_Text  : String;
       Days_Until : Natural;
       Tab        : String := "";
-      Short_Date : String := "") return String
+      Short_Date : String := "";
+      Job         : String := "";
+      Description : String := "") return String
    is
       Days_Image : constant String :=
         Ada.Strings.Fixed.Trim (Natural'Image (Days_Until), Ada.Strings.Left);
@@ -105,6 +114,10 @@ package body Reminder_Text is
             Replace ("{tab}", Tab);
          elsif At_Word ("{short}") then
             Replace ("{short}", Short_Date);
+         elsif At_Word ("{job}") then
+            Replace ("{job}", Job);
+         elsif At_Word ("{description}") then
+            Replace ("{description}", Description);
          else
             Append (Result, Pattern (I));
             I := I + 1;
