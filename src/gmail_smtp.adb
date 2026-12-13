@@ -4,6 +4,7 @@ with Ada.Calendar.Time_Zones; use type Ada.Calendar.Time_Zones.Time_Offset;
 with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+with Ada_Lib.Directory;
 with Base64_Codec;
 with External_Tools;
 with Schedule_Dates;
@@ -135,11 +136,22 @@ package body Gmail_Smtp is
       end if;
 
       declare
-         Dir     : constant String := Make_Private_Directory;
+         Dir     : constant String :=
+           Ada_Lib.Directory.Make_Private_Directory;
          Message : constant String := Dir & "/message.eml";
+
+         --  Errors are ignored: once the email is sent, not being able to
+         --  clean up must not make it look as if it was not.
+         procedure Delete_Directory is
+         begin
+            Ada_Lib.Directory.Delete
+              (Dir, Ada_Lib.Directory.Allow_Directories,
+               Ignore_Errors => True);
+         end Delete_Directory;
       begin
-         Write_File (Message, Compose (From_Address, To_Name, To_Address,
-                                       Subject, Body_Text));
+         Ada_Lib.Directory.Write_File
+           (Message, Compose (From_Address, To_Name, To_Address,
+                              Subject, Body_Text));
          --  The URL path is the name curl greets the server with.
          Curl_Transfer
            ("url = " & Config_Quote
@@ -151,10 +163,10 @@ package body Gmail_Smtp is
             & "mail-from = " & Config_Quote (From_Address) & LF
             & "mail-rcpt = " & Config_Quote (To_Address) & LF
             & "upload-file = " & Config_Quote (Message) & LF);
-         Remove_Directory (Dir);
+         Delete_Directory;
       exception
          when E : others =>
-            Remove_Directory (Dir);
+            Delete_Directory;
             raise Send_Error with Ada.Exceptions.Exception_Message (E);
       end;
    end Send;

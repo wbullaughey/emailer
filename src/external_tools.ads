@@ -31,13 +31,4 @@ package External_Tools is
    --  Percent-encode everything except RFC 3986 unreserved characters.
    function Percent_Encode (Value : String) return String;
 
-   --  A new directory only this user can read (mode 0700).
-   function Make_Private_Directory return String;
-
-   --  Delete Path and its contents, ignoring errors.
-   procedure Remove_Directory (Path : String);
-
-   function Read_File (Path : String) return String;
-   procedure Write_File (Path : String; Content : String);
-
 end External_Tools;

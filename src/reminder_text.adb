@@ -1,5 +1,5 @@
 with Ada.Strings.Fixed;
-with External_Tools;
+with Ada_Lib.Directory;
 
 package body Reminder_Text is
 
@@ -22,12 +22,12 @@ package body Reminder_Text is
           & " ({when})." & LF & LF & "{description}" & LF)));
 
    --  Read_File is called here, not in a declaration, so that a missing
-   --  file reaches the handler below instead of escaping as Tool_Error.
+   --  file reaches the handler below instead of escaping as IO_Failed.
    function Read_Template_File (Path : String) return String is
    begin
-      return External_Tools.Read_File (Path);
+      return Ada_Lib.Directory.Read_File (Path);
    exception
-      when External_Tools.Tool_Error =>
+      when Ada_Lib.Directory.IO_Failed =>
          raise Template_Error with "cannot read template " & Path;
    end Read_Template_File;
 
@@ -63,9 +63,6 @@ package body Reminder_Text is
       Result.Body_Text := To_Unbounded_String
         (Content (Integer'Min (Eol + 1, Content'Last + 1) .. Content'Last));
       return Result;
-   exception
-      when External_Tools.Tool_Error =>
-         raise Template_Error with "cannot read template " & Path;
    end Load;
 
    function Fill

@@ -6,6 +6,7 @@ with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
+with Ada_Lib.Directory;
 with Ada_Lib.Sheet;
 with Base64_Codec;
 with Build_Info;
@@ -42,7 +43,7 @@ procedure Test_Emailer is
    function Contains (Text, Part : String) return Boolean is
      (Ada.Strings.Fixed.Index (Text, Part) > 0);
 
-   Dir : constant String := External_Tools.Make_Private_Directory;
+   Dir : constant String := Ada_Lib.Directory.Make_Private_Directory;
 
 begin
    --  Base64 (RFC 4648 test vectors)
@@ -185,7 +186,7 @@ begin
          "Ann a@b.c Monday in 3 days 3 {x}", "fill");
       Check_Equal (Reminder_Text.Fill ("{when}", "", "", "", 1), "tomorrow",
                    "fill tomorrow");
-      External_Tools.Write_File
+      Ada_Lib.Directory.Write_File
         (Path, "Subject: Ushering on {date}" & ASCII.LF & ASCII.LF
                & "Hi {name}" & ASCII.LF);
       T := Reminder_Text.Load (Path);
@@ -243,7 +244,7 @@ begin
    declare
       Key : constant String := Dir & "/key.json";
    begin
-      External_Tools.Write_File
+      Ada_Lib.Directory.Write_File
         (Key, "{""type"": ""service_account"", ""client_email"":"
               & " ""x@y.iam.gserviceaccount.com"", ""private_key"": ""k""}");
       declare
@@ -283,7 +284,7 @@ begin
                 "log reload");
       end;
       --  Lines from earlier versions, a name, and a line break in both.
-      External_Tools.Write_File
+      Ada_Lib.Directory.Write_File
         (Path, "id|a@x.org|2026-12-13" & ASCII.HT & "sent 2026-12-10 00:05:54"
          & ASCII.LF & "bare" & ASCII.LF);
       declare
@@ -297,7 +298,7 @@ begin
       end;
       declare
          L    : Sent_Log.Log;
-         Text : constant String := External_Tools.Read_File (Path);
+         Text : constant String := Ada_Lib.Directory.Read_File (Path);
       begin
          L.Open (Path);
          Check (L.Contains ("id|ann" & ASCII.LF & "lee|Job 1")
@@ -330,7 +331,7 @@ begin
       end;
       declare
          L     : Sent_Log.Log;
-         Text  : constant String := External_Tools.Read_File (Path);
+         Text  : constant String := Ada_Lib.Directory.Read_File (Path);
          Lines : Natural := 0;
       begin
          for C of Text loop
@@ -364,7 +365,7 @@ begin
       L    : Sent_Log.Log;
       Sat  : constant Day_Number := From_Civil (2026, 12, 12);
    begin
-      External_Tools.Write_File
+      Ada_Lib.Directory.Write_File
         (Path,
          "2026-12-05 23:59:59" & HT & "B" & HT & "J" & HT & "k1" & LF
          & "2026-12-12 00:00:05" & HT & "B" & HT & "J" & HT
@@ -421,7 +422,8 @@ begin
       "Job 1: Sweep", "job placeholders");
 
    Check (Ada.Directories.Exists (Dir), "private directory");
-   External_Tools.Remove_Directory (Dir);
+   Ada_Lib.Directory.Delete
+     (Dir, Ada_Lib.Directory.Allow_Directories, Ignore_Errors => True);
 
    --  build.sh writes the build time as "YYYY-MM-DD HH:MM zone".
    Check (Ada.Strings.Fixed.Index (Build_Info.Built_At, "-") = 5
@@ -438,6 +440,7 @@ exception
    when E : others =>
       Ada.Text_IO.Put_Line ("test crashed: "
                             & Ada.Exceptions.Exception_Information (E));
-      External_Tools.Remove_Directory (Dir);
+      Ada_Lib.Directory.Delete
+        (Dir, Ada_Lib.Directory.Allow_Directories, Ignore_Errors => True);
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
 end Test_Emailer;

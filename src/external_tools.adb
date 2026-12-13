@@ -1,12 +1,8 @@
-with Ada.Directories;
-with Ada.Environment_Variables;
 with Ada.Exceptions;
-with Ada.Streams.Stream_IO;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada_Lib.OS.Run;
 with GNAT.OS_Lib;
-with Interfaces.C.Strings;
 
 package body External_Tools is
 
@@ -100,64 +96,5 @@ package body External_Tools is
       end loop;
       return To_String (Result);
    end Percent_Encode;
-
-   function Make_Private_Directory return String is
-      use Interfaces.C.Strings;
-
-      function mkdtemp (Template : chars_ptr) return chars_ptr
-        with Import, Convention => C, External_Name => "mkdtemp";
-
-      Base     : constant String :=
-        Ada.Environment_Variables.Value ("TMPDIR", "/tmp");
-      Template : chars_ptr :=
-        New_String (Ada.Strings.Fixed.Trim (Base, Ada.Strings.Right)
-                    & (if Base'Length > 0 and then Base (Base'Last) = '/'
-                       then "" else "/")
-                    & "emailer.XXXXXX");
-   begin
-      if mkdtemp (Template) = Null_Ptr then
-         Free (Template);
-         raise Tool_Error with "could not create a temporary directory";
-      end if;
-      return Path : constant String := Value (Template) do
-         Free (Template);
-      end return;
-   end Make_Private_Directory;
-
-   procedure Remove_Directory (Path : String) is
-   begin
-      if Ada.Directories.Exists (Path) then
-         Ada.Directories.Delete_Tree (Path);
-      end if;
-   exception
-      when others =>
-         null;
-   end Remove_Directory;
-
-   function Read_File (Path : String) return String is
-      use Ada.Streams.Stream_IO;
-      File : File_Type;
-   begin
-      Open (File, In_File, Path);
-      declare
-         Content : String (1 .. Natural (Size (File)));
-      begin
-         String'Read (Stream (File), Content);
-         Close (File);
-         return Content;
-      end;
-   exception
-      when Name_Error | Use_Error =>
-         raise Tool_Error with "cannot read " & Path;
-   end Read_File;
-
-   procedure Write_File (Path : String; Content : String) is
-      use Ada.Streams.Stream_IO;
-      File : File_Type;
-   begin
-      Create (File, Out_File, Path);
-      String'Write (Stream (File), Content);
-      Close (File);
-   end Write_File;
 
 end External_Tools;
