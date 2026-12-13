@@ -165,7 +165,8 @@ email.
    (`chmod 600` it).
 4. Share the spreadsheet with the service account's email
    (`...@...iam.gserviceaccount.com`). Viewer is enough for emailer;
-   Editor if you use `Google_Sheets.Write`.
+   Editor if the program also writes to it (status tab, sign-up form
+   answers).
 
 **Gmail sending (app password)**
 
@@ -249,6 +250,7 @@ account key are created on first run.
 ## Building
 
 ```
+git submodule update --init   # once after cloning, fetches ada_lib
 ./build.sh          # builds ./emailer and ./test_emailer
 ./test_emailer      # offline tests
 ```
@@ -263,7 +265,8 @@ gitignored, so build with `./build.sh` rather than `alr build` alone.
 
 | file | |
 |---|---|
-| `google_sheets` | general-purpose Sheets reader and writer: `Open (Url)`, `Open (Book, Tab)`, `Read`, `Write`, `Read_All` |
+| `ada_lib/` | submodule; its `Ada_Lib.Sheet` package does all reading and writing of Google Sheets. `ada_lib_sheet.gpr` compiles just the units it needs |
+| `sheet_columns` | columns given as letters or numbers in the Options tabs |
 | `gmail_smtp` | sends mail through smtp.gmail.com |
 | `json_lite`, `base64_codec`, `external_tools` | JSON, base64, running curl and openssl |
 | `schedule_dates`, `sent_log`, `reminder_text` | emailer's date parsing, sent record, and templates |

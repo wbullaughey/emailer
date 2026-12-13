@@ -23,13 +23,14 @@ with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
+with Ada_Lib.Sheet;
 with Build_Info;
-with Google_Sheets;
 with Gmail_Smtp;
 with Twilio_Sms;
 with Reminder_Text;
 with Schedule_Dates;         use type Schedule_Dates.Day_Number;
 with Sent_Log;
+with Sheet_Columns;
 
 procedure Emailer is
 
@@ -180,9 +181,9 @@ procedure Emailer is
    ---------------------------------------------------------------------
 
    Url            : Unbounded_String;
-   Name_Column    : Google_Sheets.Column_Number := 1;
-   Email_Column   : Google_Sheets.Column_Number := 1;
-   Date_Column    : Google_Sheets.Column_Number := 1;
+   Name_Column    : Ada_Lib.Sheet.Column_Type := 1;
+   Email_Column   : Ada_Lib.Sheet.Column_Type := 1;
+   Date_Column    : Ada_Lib.Sheet.Column_Type := 1;
    Job_Column     : Natural := 0;   --  first job column (Static); 0: not given
    Days_Before    : Natural := 0;
    Return_Address : Unbounded_String;
@@ -286,9 +287,9 @@ procedure Emailer is
 
    --  Texting. Without --twilio-sid and --twilio-from nothing is texted,
    --  whatever the schedule's preference column says.
-   Phone_Column   : Google_Sheets.Column_Number := 3;   --  C
-   Prefer_Column  : Google_Sheets.Column_Number := 4;   --  D
-   Consent_Column : Google_Sheets.Column_Number := 5;   --  E
+   Phone_Column   : Ada_Lib.Sheet.Column_Type := 3;   --  C
+   Prefer_Column  : Ada_Lib.Sheet.Column_Type := 4;   --  D
+   Consent_Column : Ada_Lib.Sheet.Column_Type := 5;   --  E
    Responses_Url  : Unbounded_String;   --  the form's responses sheet
    Signup_Url     : Unbounded_String;
    --  the public form, given to people asked to redo it
@@ -373,7 +374,7 @@ procedure Emailer is
    --  own sheet (false).
    procedure Apply_Option (Name, Value : String; Global : Boolean)
    is
-      use Google_Sheets;
+      use Ada_Lib.Sheet;
    begin
       if Value = "" then
          return;
@@ -388,13 +389,13 @@ procedure Emailer is
       elsif Name = "URL" then
          Url := To_Unbounded_String (Value);
       elsif Name = "NAME_COLUMN" then
-         Name_Column := To_Column_Number (Value);
+         Name_Column := Sheet_Columns.To_Column (Value);
       elsif Name = "EMAIL_COLUMN" or else Name = "EMAILER_COLUMN" then
-         Email_Column := To_Column_Number (Value);
+         Email_Column := Sheet_Columns.To_Column (Value);
       elsif Name = "FIRST_DATE_COLUMN" then
-         Date_Column := To_Column_Number (Value);
+         Date_Column := Sheet_Columns.To_Column (Value);
       elsif Name = "FIRST_JOB_COLUMN" then
-         Job_Column := To_Column_Number (Value);
+         Job_Column := Sheet_Columns.To_Column (Value);
       elsif Name = "DAYS_BEFORE" then
          begin
             Days_Before := Natural'Value (Value);
@@ -441,11 +442,11 @@ procedure Emailer is
                            To_Unbounded_String (Field (Value, 3))));
          end;
       elsif Name = "PHONE_COLUMN" then
-         Phone_Column := To_Column_Number (Value);
+         Phone_Column := Sheet_Columns.To_Column (Value);
       elsif Name = "CONSENT_COLUMN" then
-         Consent_Column := To_Column_Number (Value);
+         Consent_Column := Sheet_Columns.To_Column (Value);
       elsif Name = "PREFER_COLUMN" then
-         Prefer_Column := To_Column_Number (Value);
+         Prefer_Column := Sheet_Columns.To_Column (Value);
       elsif Name = "RESPONSES" then
          Responses_Url := To_Unbounded_String (Value);
       elsif Name = "SIGNUP_URL" then
@@ -553,19 +554,19 @@ procedure Emailer is
    --  Apply every row of the Options tab of the spreadsheet at Sheet_Url.
    --  Its first row may be a heading whose column A says "Option".
    procedure Read_Options (Sheet_Url : String; Global : Boolean) is
-      use Google_Sheets;
-      Book : constant Spreadsheet := Open (Sheet_Url);
-      Tab  : constant Sheet := Open (Book, "Options");
-      Data : constant Grid := Read_All (Tab, Formatted);
+      use Ada_Lib.Sheet;
+      Book : constant Spreadsheet_Type := Open (Sheet_Url);
+      Tab  : constant Handle_Type := Open (Book, "Options");
+      Data : constant Grid_Type := Read_All (Tab, Formatted);
    begin
-      for Row in 1 .. Data.Row_Count loop
+      for Row in 1 .. Row_Count (Data) loop
          declare
-            Name : constant String := Option_Key (Trim (Data.Cell (Row, 1)));
+            Name : constant String := Option_Key (Trim (Cell (Data, Row, 1)));
          begin
             if Name /= "OPTION" then
                Apply_Option
                  (Name   => Name,
-                  Value  => Trim (Data.Cell (Row, 2)),
+                  Value  => Trim (Cell (Data, Row, 2)),
                   Global => Global);
             end if;
          end;
@@ -616,7 +617,7 @@ procedure Emailer is
            "the Options tab gives both INTERVAL and FAST; use one";
       end if;
    exception
-      when E : Google_Sheets.Sheets_Error =>
+      when E : Ada_Lib.Sheet.Sheet_Error =>
          raise Usage_Error with
            "Scheduler sheet: " & Exception_Message (E);
    end Parse_Command_Line;
@@ -940,10 +941,13 @@ procedure Emailer is
    --  and which build is running. Column B is updated every check so it shows
    --  the latest time, not just the day. The build note is rewritten after a
    --  rebuild.
-   procedure Record_Send (Book : Google_Sheets.Spreadsheet; Tab : String) is
-      use Google_Sheets;
-      Status       : constant Sheet := Open (Book, To_String (Status_Tab));
-      Data         : constant Grid := Read_All (Status, Formatted);
+   procedure Record_Send (Book : Ada_Lib.Sheet.Spreadsheet_Type;
+                          Tab  : String)
+   is
+      use Ada_Lib.Sheet;
+      Status       : constant Handle_Type :=
+        Open (Book, To_String (Status_Tab));
+      Data         : constant Grid_Type := Read_All (Status, Formatted);
       Row          : Natural := 0;
       Checked_Text : constant String :=
         Ada.Calendar.Formatting.Image
@@ -953,19 +957,19 @@ procedure Emailer is
         "written by the emailer program, built " & Build_Info.Built_At;
       New_Row      : Boolean;
    begin
-      for R in 1 .. Data.Row_Count loop
-         if Trim (Data.Cell (R, 1)) = Tab then
+      for R in 1 .. Row_Count (Data) loop
+         if Trim (Cell (Data, R, 1)) = Tab then
             Row := R;
             exit;
          end if;
       end loop;
       New_Row := Row = 0;
       if New_Row then
-         Row := Data.Row_Count + 1;
+         Row := Row_Count (Data) + 1;
          Write (Status, Row, 1, Tab);
       end if;
       Write (Status, Row, 2, Checked_Text);
-      if New_Row or else Trim (Data.Cell (Row, 3)) /= Note_Text then
+      if New_Row or else Trim (Cell (Data, Row, 3)) /= Note_Text then
          Write (Status, Row, 3, Note_Text);
       end if;
    exception
@@ -979,8 +983,8 @@ procedure Emailer is
 
    --  One report a day, listing what has gone wrong since the last one.
    --  The sent log remembers the day, so a restart cannot repeat it.
-   procedure Report_Problems (Book : Google_Sheets.Spreadsheet) is
-      use Google_Sheets;
+   procedure Report_Problems (Book : Ada_Lib.Sheet.Spreadsheet_Type) is
+      use Ada_Lib.Sheet;
       Today      : constant String :=
         Schedule_Dates.Iso_Image (Schedule_Dates.Today);
       Id         : constant String := Spreadsheet_Id (Book);
@@ -1078,16 +1082,14 @@ procedure Emailer is
                for Setting of Tabs loop
                   declare
                      Wanted   : constant String := To_String (Setting.Name);
-                     Schedule : constant Sheet :=
-                       Open (Book, (if Wanted = "" then Url_Tab_Name (Book)
-                                    else Wanted));
-                     Data     : constant Grid :=
+                     Schedule : constant Handle_Type := Open (Book, Wanted);
+                     Data     : constant Grid_Type :=
                        Read_All (Schedule, Unformatted);
                   begin
-                     for Row in 1 .. Data.Row_Count loop
+                     for Row in 1 .. Row_Count (Data) loop
                         declare
                            Address : constant String :=
-                             Trim (Data.Cell (Row, Email_Column));
+                             Trim (Cell (Data, Row, Email_Column));
                            Lower   : constant String :=
                              Ada.Characters.Handling.To_Lower (Address);
                         begin
@@ -1095,7 +1097,7 @@ procedure Emailer is
                               if not Told.Contains (Lower) then
                                  Told.Insert (Lower);
                                  Email_Report
-                                   (Trim (Data.Cell (Row, Name_Column)),
+                                   (Trim (Cell (Data, Row, Name_Column)),
                                     Address,
                                     Id & "|alert|" & Lower & "|" & Today);
                               end if;
@@ -1217,14 +1219,14 @@ procedure Emailer is
 
    --  Every Heartbeat_Days, a note saying the program is alive. The day
    --  bucket goes in the sent log, so restarts do not multiply the notes.
-   procedure Send_Heartbeat (Book : Google_Sheets.Spreadsheet) is
+   procedure Send_Heartbeat (Book : Ada_Lib.Sheet.Spreadsheet_Type) is
       Bucket : constant String :=
         Ada.Strings.Fixed.Trim
           (Integer'Image (Integer (Schedule_Dates.Today)
                           / Integer'Max (Heartbeat_Days, 1)),
            Ada.Strings.Left);
       Key    : constant String :=
-        Google_Sheets.Spreadsheet_Id (Book) & "|heartbeat|" & Bucket;
+        Ada_Lib.Sheet.Spreadsheet_Id (Book) & "|heartbeat|" & Bucket;
    begin
       if Heartbeat_Days = 0
         or else Alert_Address = Null_Unbounded_String
@@ -1249,8 +1251,8 @@ procedure Emailer is
    --  A person on several tabs is reached on every channel any of their rows
    --  selects, but no channel twice: one email per address, one text per
    --  number.
-   procedure Tell_Everyone (Book : Google_Sheets.Spreadsheet) is
-      use Google_Sheets;
+   procedure Tell_Everyone (Book : Ada_Lib.Sheet.Spreadsheet_Type) is
+      use Ada_Lib.Sheet;
       Texting_On : constant Boolean :=
         Twilio_Sid /= Null_Unbounded_String
         and then Twilio_Sender /= Null_Unbounded_String;
@@ -1283,27 +1285,25 @@ procedure Emailer is
       for Setting of Tabs loop
          declare
             Wanted   : constant String := To_String (Setting.Name);
-            Schedule : constant Sheet :=
-              Open (Book,
-                    (if Wanted = "" then Url_Tab_Name (Book) else Wanted));
-            Data     : constant Grid := Read_All (Schedule, Unformatted);
+            Schedule : constant Handle_Type := Open (Book, Wanted);
+            Data     : constant Grid_Type := Read_All (Schedule, Unformatted);
          begin
-            for Row in 1 .. Data.Row_Count loop
+            for Row in 1 .. Row_Count (Data) loop
                declare
                   Address  : constant String :=
-                    Trim (Data.Cell (Row, Email_Column));
+                    Trim (Cell (Data, Row, Email_Column));
                   Name     : constant String :=
-                    Trim (Data.Cell (Row, Name_Column));
+                    Trim (Cell (Data, Row, Name_Column));
                   Lower    : constant String :=
                     Ada.Characters.Handling.To_Lower (Address);
                   Prefers  : constant String :=
                     Ada.Characters.Handling.To_Lower
-                      (Trim (Data.Cell (Row, Prefer_Column)));
+                      (Trim (Cell (Data, Row, Prefer_Column)));
                   Consent  : constant String :=
                     Ada.Characters.Handling.To_Lower
-                      (Trim (Data.Cell (Row, Consent_Column)));
+                      (Trim (Cell (Data, Row, Consent_Column)));
                   Number   : constant String :=
-                    Twilio_Sms.To_E164 (Trim (Data.Cell (Row, Phone_Column)));
+                    Twilio_Sms.To_E164 (Trim (Cell (Data, Row, Phone_Column)));
                   To_Name  : constant String :=
                     (if Name = "" then Address else Name);
                   --  The same consent and fall-back rules the reminders use.
@@ -1425,8 +1425,8 @@ procedure Emailer is
    --  Writes only when the schedule has a Consent heading in row 2 of the
    --  consent column, so a schedule whose column has not been inserted yet
    --  is never overwritten (that would write over the first date).
-   procedure Sync_From_Responses (Schedule : Google_Sheets.Sheet) is
-      use Google_Sheets;
+   procedure Sync_From_Responses (Schedule : Ada_Lib.Sheet.Handle_Type) is
+      use Ada_Lib.Sheet;
       Responses : Response_Maps.Map;
       Changes   : Natural := 0;
    begin
@@ -1434,21 +1434,20 @@ procedure Emailer is
          return;
       end if;
       declare
-         Form_Book : constant Google_Sheets.Spreadsheet :=
-           Google_Sheets.Open (To_String (Responses_Url));
-         Form      : constant Google_Sheets.Sheet :=
-           Google_Sheets.Open
-             (Form_Book, Google_Sheets.Url_Tab_Name (Form_Book));
-         Answers   : constant Grid := Read_All (Form, Formatted);
-         Sched     : constant Grid := Read_All (Schedule, Formatted);
+         Form_Book : constant Ada_Lib.Sheet.Spreadsheet_Type :=
+           Ada_Lib.Sheet.Open (To_String (Responses_Url));
+         Form      : constant Ada_Lib.Sheet.Handle_Type :=
+           Ada_Lib.Sheet.Open (Form_Book);
+         Answers   : constant Grid_Type := Read_All (Form, Formatted);
+         Sched     : constant Grid_Type := Read_All (Schedule, Formatted);
          Email_At, Name_At, Pref_At, Consent_At, Stamp_At : Natural := 0;
       begin
          --  Every email on this tab, for the form-mismatch check.
-         for Row in 3 .. Sched.Row_Count loop
+         for Row in 3 .. Row_Count (Sched) loop
             declare
                Address : constant String :=
                  Ada.Characters.Handling.To_Lower
-                   (Trim (Sched.Cell (Row, Email_Column)));
+                   (Trim (Cell (Sched, Row, Email_Column)));
             begin
                if Looks_Like_Address (Address) then
                   Schedule_Emails.Include (Address);
@@ -1457,10 +1456,11 @@ procedure Emailer is
          end loop;
          Tabs_Read := Tabs_Read + 1;
 
-         for C in 1 .. Answers.Column_Count (1) loop
+         for C in 1 .. Column_Count (Answers, 1) loop
             declare
                Heading : constant String :=
-                 Ada.Characters.Handling.To_Lower (Trim (Answers.Cell (1, C)));
+                 Ada.Characters.Handling.To_Lower
+                   (Trim (Cell (Answers, 1, C)));
             begin
                if Email_At = 0
                  and then Ada.Strings.Fixed.Index (Heading, "email") > 0
@@ -1495,14 +1495,14 @@ procedure Emailer is
          --  Only the last answer for each name counts: a volunteer who fills
          --  in the form again replaces their earlier answer.
          Latest_Answers.Clear;
-         for R in 2 .. Answers.Row_Count loop
+         for R in 2 .. Row_Count (Answers) loop
             declare
                Who     : constant String :=
                  Ada.Characters.Handling.To_Lower
-                   (Trim (Answers.Cell (R, Name_At)));
+                   (Trim (Cell (Answers, R, Name_At)));
                Address : constant String :=
                  Ada.Characters.Handling.To_Lower
-                   (Trim (Answers.Cell (R, Email_At)));
+                   (Trim (Cell (Answers, R, Email_At)));
             begin
                if Who /= "" and then Looks_Like_Address (Address) then
                   Latest_Answers.Include
@@ -1511,13 +1511,13 @@ procedure Emailer is
                        (Email      => To_Unbounded_String (Address),
                         Preference =>
                           To_Unbounded_String
-                            (Trim (Answers.Cell (R, Pref_At))),
+                            (Trim (Cell (Answers, R, Pref_At))),
                         Consented  =>
-                          Trim (Answers.Cell (R, Consent_At)) /= "",
+                          Trim (Cell (Answers, R, Consent_At)) /= "",
                         Stamp      =>
                           To_Unbounded_String
                             ((if Stamp_At = 0 then Natural'Image (R)
-                              else Trim (Answers.Cell (R, Stamp_At))))));
+                              else Trim (Cell (Answers, R, Stamp_At))))));
                end if;
             end;
          end loop;
@@ -1531,25 +1531,25 @@ procedure Emailer is
          Answers_Ready := True;
 
          if Ada.Characters.Handling.To_Lower
-              (Trim (Sched.Cell (2, Consent_Column))) /= "consent"
+              (Trim (Cell (Sched, 2, Consent_Column))) /= "consent"
          then
             if not Warned.Contains ("consent-heading") then
                Warned.Include ("consent-heading");
                Log ("not syncing from the form yet: type Consent in row 2,"
-                    & " column " & Column_Letters (Consent_Column)
+                    & " column " & To_Letters (Consent_Column)
                     & " of the schedule");
             end if;
             return;
          end if;
 
-         for Row in 3 .. Sched.Row_Count loop
+         for Row in 3 .. Row_Count (Sched) loop
             declare
                Address : constant String :=
                  Ada.Characters.Handling.To_Lower
-                   (Trim (Sched.Cell (Row, Email_Column)));
+                   (Trim (Cell (Sched, Row, Email_Column)));
                Ticked  : constant String :=
                  Ada.Characters.Handling.To_Lower
-                   (Trim (Sched.Cell (Row, Consent_Column)));
+                   (Trim (Cell (Sched, Row, Consent_Column)));
             begin
                --  Consent comes only from the form. A box ticked straight in
                --  the schedule, by someone with no form answer, is cleared.
@@ -1574,7 +1574,7 @@ procedure Emailer is
                      Want_Pref  : constant String :=
                        To_String (Answer.Preference);
                   begin
-                     if Trim (Sched.Cell (Row, Consent_Column)) /= Want_Yes
+                     if Trim (Cell (Sched, Row, Consent_Column)) /= Want_Yes
                      then
                         Changes := Changes + 1;
                         if Dry_Run then
@@ -1586,7 +1586,7 @@ procedure Emailer is
                      end if;
                      if Want_Pref /= ""
                        and then Ada.Characters.Handling.To_Lower
-                                  (Trim (Sched.Cell (Row, Prefer_Column)))
+                                  (Trim (Cell (Sched, Row, Prefer_Column)))
                                 /= Ada.Characters.Handling.To_Lower (Want_Pref)
                      then
                         Changes := Changes + 1;
@@ -1619,7 +1619,7 @@ procedure Emailer is
    --  Someone whose latest form answer uses an email address that is not on
    --  the schedule is asked to fill in the form again. One message per
    --  address per day, so a stuck entry does not send one every cycle.
-   procedure Notify_Form_Mismatches (Book : Google_Sheets.Spreadsheet) is
+   procedure Notify_Form_Mismatches (Book : Ada_Lib.Sheet.Spreadsheet_Type) is
       Today : constant String :=
         Schedule_Dates.Iso_Image (Schedule_Dates.Today);
       Link  : constant String :=
@@ -1638,7 +1638,7 @@ procedure Emailer is
          declare
             Address : constant String := To_String (Latest.Email);
             Key     : constant String :=
-              Google_Sheets.Spreadsheet_Id (Book) & "|mismatch|" & Address
+              Ada_Lib.Sheet.Spreadsheet_Id (Book) & "|mismatch|" & Address
               & "|" & Today;
          begin
             if not Schedule_Emails.Contains (Address)
@@ -1678,13 +1678,13 @@ procedure Emailer is
       end loop;
    end Notify_Form_Mismatches;
 
-   procedure Check_Schedule (Book     : Google_Sheets.Spreadsheet;
-                             Schedule : Google_Sheets.Sheet;
+   procedure Check_Schedule (Book     : Ada_Lib.Sheet.Spreadsheet_Type;
+                             Schedule : Ada_Lib.Sheet.Handle_Type;
                              Messages : Message_Set)
    is
-      use Google_Sheets;
+      use Ada_Lib.Sheet;
       Tab       : constant String := Tab_Name (Schedule);
-      Data      : constant Grid := Read_All (Schedule, Unformatted);
+      Data      : constant Grid_Type := Read_All (Schedule, Unformatted);
       Today     : constant Schedule_Dates.Day_Number := Schedule_Dates.Today;
       People    : Person_Vectors.Vector;
       Taken     : Date_Sets.Set;   --  dates somebody is down for
@@ -1716,33 +1716,33 @@ procedure Emailer is
       end Index_Of;
    begin
       --  Find each person's earliest date that has not passed.
-      for Row in 1 .. Data.Row_Count loop
+      for Row in 1 .. Row_Count (Data) loop
          declare
-            Address : constant String := Trim (Data.Cell (Row, Email_Column));
-            Name    : constant String := Trim (Data.Cell (Row, Name_Column));
+            Address : constant String := Trim (Cell (Data, Row, Email_Column));
+            Name    : constant String := Trim (Cell (Data, Row, Name_Column));
          begin
             if Looks_Like_Address (Address) then
                declare
                   Who : constant Positive := Index_Of
                     (Name, Address,
-                     Trim (Data.Cell (Row, Phone_Column)),
-                     Trim (Data.Cell (Row, Prefer_Column)), Row);
+                     Trim (Cell (Data, Row, Phone_Column)),
+                     Trim (Cell (Data, Row, Prefer_Column)), Row);
                begin
                   if Ada.Characters.Handling.To_Lower
-                       (Trim (Data.Cell (Row, Consent_Column))) = "true"
+                       (Trim (Cell (Data, Row, Consent_Column))) = "true"
                     or else Ada.Characters.Handling.To_Lower
-                       (Trim (Data.Cell (Row, Consent_Column))) = "yes"
+                       (Trim (Cell (Data, Row, Consent_Column))) = "yes"
                   then
                      People (Who).Consented := True;
                   end if;
-                  for Column in Date_Column .. Data.Column_Count (Row) loop
+                  for Column in Date_Column .. Column_Count (Data, Row) loop
                      declare
                         Cell_Text : constant String :=
-                          Trim (Data.Cell (Row, Column));
+                          Trim (Cell (Data, Row, Column));
                         Valid     : Boolean;
                         Date      : Schedule_Dates.Day_Number;
                         Place     : constant String :=
-                          Column_Letters (Column)
+                          To_Letters (Column)
                           & Trim (Positive'Image (Row));
 
                         procedure Warn (Message : String) is
@@ -1761,7 +1761,7 @@ procedure Emailer is
                            Valid := False;
                            for Above in reverse 1 .. Row - 1 loop
                               Schedule_Dates.Parse
-                                (Trim (Data.Cell (Above, Column)),
+                                (Trim (Cell (Data, Above, Column)),
                                  Valid, Date);
                               exit when Valid;
                            end loop;
@@ -2007,13 +2007,14 @@ procedure Emailer is
                end if;
             end Notify;
          begin
-            for Row in 1 .. Data.Row_Count loop
-               Widest := Natural'Max (Widest, Data.Column_Count (Row));
+            for Row in 1 .. Row_Count (Data) loop
+               Widest := Natural'Max (Widest, Column_Count (Data, Row));
             end loop;
             --  Dates come from the tab's own date row: any row that is not
             --  somebody's row, so it has no email address.
-            for Row in 1 .. Data.Row_Count loop
-               if not Looks_Like_Address (Trim (Data.Cell (Row, Email_Column)))
+            for Row in 1 .. Row_Count (Data) loop
+               if not Looks_Like_Address
+                        (Trim (Cell (Data, Row, Email_Column)))
                then
                   for Column in Date_Column .. Widest loop
                      declare
@@ -2021,7 +2022,7 @@ procedure Emailer is
                         Date  : Schedule_Dates.Day_Number;
                      begin
                         Schedule_Dates.Parse
-                          (Trim (Data.Cell (Row, Column)), Valid, Date);
+                          (Trim (Cell (Data, Row, Column)), Valid, Date);
                         if Valid and then Date >= Today
                           and then (not Found or else Date < Next_Date)
                         then
@@ -2171,13 +2172,13 @@ procedure Emailer is
    --  ticked for a job hears about it once a week.
    --
    --  Unlike Check_Schedule, rows sharing an address are separate people.
-   procedure Check_Jobs (Book     : Google_Sheets.Spreadsheet;
-                         Schedule : Google_Sheets.Sheet;
+   procedure Check_Jobs (Book     : Ada_Lib.Sheet.Spreadsheet_Type;
+                         Schedule : Ada_Lib.Sheet.Handle_Type;
                          Messages : Message_Set)
    is
-      use Google_Sheets;
+      use Ada_Lib.Sheet;
       Tab    : constant String := Tab_Name (Schedule);
-      Data   : constant Grid := Read_All (Schedule, Unformatted);
+      Data   : constant Grid_Type := Read_All (Schedule, Unformatted);
       Today  : constant Schedule_Dates.Day_Number := Schedule_Dates.Today;
       People : Person_Vectors.Vector;
       Widest : Natural := 0;
@@ -2185,11 +2186,11 @@ procedure Emailer is
       Sent_Count, Failed : Natural := 0;
 
       --  The name of the job in Column, or "" when the column has none.
-      function Job_Name (Column : Column_Number) return String is
+      function Job_Name (Column : Column_Type) return String is
       begin
          for Row in reverse 1 .. People.First_Element.Row - 1 loop
             declare
-               Text : constant String := Trim (Data.Cell (Row, Column));
+               Text : constant String := Trim (Cell (Data, Row, Column));
             begin
                if Text /= "" and then Text /= "TRUE" and then Text /= "FALSE"
                then
@@ -2321,21 +2322,21 @@ procedure Emailer is
          end if;
       end Report_Empty;
 
-      procedure Check_Job (Column : Column_Number; Job : String) is
-         Job_Tab     : constant Sheet := Open (Book, Job);
-         Details     : constant Grid := Read_All (Job_Tab, Formatted);
+      procedure Check_Job (Column : Column_Type; Job : String) is
+         Job_Tab     : constant Handle_Type := Open (Book, Job);
+         Details     : constant Grid_Type := Read_All (Job_Tab, Formatted);
          Description : Unbounded_String;
          Day_Text    : Unbounded_String;
          Valid       : Boolean;
          Day         : Schedule_Dates.Weekday_Number;
          Taken       : Boolean := False;
       begin
-         for Row in 1 .. Details.Row_Count loop
+         for Row in 1 .. Row_Count (Details) loop
             declare
                Label : constant String := Ada.Characters.Handling.To_Lower
-                 (Trim (Details.Cell (Row, 1)));
+                 (Trim (Cell (Details, Row, 1)));
                Value : constant Unbounded_String :=
-                 To_Unbounded_String (Trim (Details.Cell (Row, 2)));
+                 To_Unbounded_String (Trim (Cell (Details, Row, 2)));
             begin
                if Label = "description" then
                   Description := Value;
@@ -2358,7 +2359,7 @@ procedure Emailer is
             Key_End : constant String := "|" & Job;
          begin
             for P of People loop
-               if Trim (Data.Cell (P.Row, Column)) = "TRUE" then
+               if Trim (Cell (Data, P.Row, Column)) = "TRUE" then
                   Taken := True;
                   Deliver
                     (P, Messages, Job, To_String (Description), Date,
@@ -2373,12 +2374,12 @@ procedure Emailer is
       end Check_Job;
 
    begin
-      for Row in 1 .. Data.Row_Count loop
-         Widest := Natural'Max (Widest, Data.Column_Count (Row));
-         if Looks_Like_Address (Trim (Data.Cell (Row, Email_Column))) then
+      for Row in 1 .. Row_Count (Data) loop
+         Widest := Natural'Max (Widest, Column_Count (Data, Row));
+         if Looks_Like_Address (Trim (Cell (Data, Row, Email_Column))) then
             declare
-               function Text (Column : Column_Number) return Unbounded_String
-               is (To_Unbounded_String (Trim (Data.Cell (Row, Column))));
+               function Text (Column : Column_Type) return Unbounded_String
+               is (To_Unbounded_String (Trim (Cell (Data, Row, Column))));
                Consent : constant String := Ada.Characters.Handling.To_Lower
                  (To_String (Text (Consent_Column)));
             begin
@@ -2405,7 +2406,7 @@ procedure Emailer is
                end if;
             exception
                --  One job's missing tab must not stop the others.
-               when E : Sheets_Error =>
+               when E : Sheet_Error =>
                   Fail ("job """ & Job & """: " & Exception_Message (E));
             end;
          end loop;
@@ -2441,9 +2442,9 @@ procedure Emailer is
       Name            : Unbounded_String;
       Mode            : Schedule_Mode := Dynamic;
       Url             : Unbounded_String;
-      Name_Column     : Google_Sheets.Column_Number;
-      Email_Column    : Google_Sheets.Column_Number;
-      Date_Column     : Google_Sheets.Column_Number;
+      Name_Column     : Ada_Lib.Sheet.Column_Type;
+      Email_Column    : Ada_Lib.Sheet.Column_Type;
+      Date_Column     : Ada_Lib.Sheet.Column_Type;
       Job_Column      : Natural;
       Days_Before     : Natural;
       Return_Address  : Unbounded_String;
@@ -2462,9 +2463,9 @@ procedure Emailer is
       Heartbeat_Days  : Natural;
       Notify_Start    : Boolean;
       Last_Hourly_Log : Ada.Calendar.Time;
-      Phone_Column    : Google_Sheets.Column_Number;
-      Prefer_Column   : Google_Sheets.Column_Number;
-      Consent_Column  : Google_Sheets.Column_Number;
+      Phone_Column    : Ada_Lib.Sheet.Column_Type;
+      Prefer_Column   : Ada_Lib.Sheet.Column_Type;
+      Consent_Column  : Ada_Lib.Sheet.Column_Type;
       Responses_Url   : Unbounded_String;
       Signup_Url      : Unbounded_String;
       Seen_Now        : Problem_Vectors.Vector;
@@ -2572,20 +2573,20 @@ procedure Emailer is
    --  schedule. Rows with no URL are skipped. Each schedule's settings come
    --  from the Options tab of the spreadsheet its URL names.
    procedure Read_Schedules is
-      use Google_Sheets;
-      Book  : constant Spreadsheet := Open (To_String (Scheduler_Url));
-      Tab   : constant Sheet := Open (Book, "Schedules");
-      Data  : constant Grid := Read_All (Tab, Formatted);
+      use Ada_Lib.Sheet;
+      Book  : constant Spreadsheet_Type := Open (To_String (Scheduler_Url));
+      Tab   : constant Handle_Type := Open (Book, "Schedules");
+      Data  : constant Grid_Type := Read_All (Tab, Formatted);
       Fresh : Schedule;   --  the settings before any Options row is read
 
       Name_At, Url_At, Mode_At : Natural := 0;
    begin
       Save (Fresh);
 
-      for Column in 1 .. Data.Column_Count (1) loop
+      for Column in 1 .. Column_Count (Data, 1) loop
          declare
             Heading : constant String := Ada.Characters.Handling.To_Lower
-              (Trim (Data.Cell (1, Column)));
+              (Trim (Cell (Data, 1, Column)));
          begin
             if Heading = "name" then
                Name_At := Column;
@@ -2601,15 +2602,15 @@ procedure Emailer is
            "the Schedules tab needs a column headed URL in its first row";
       end if;
 
-      for Row in 2 .. Data.Row_Count loop
+      for Row in 2 .. Row_Count (Data) loop
          declare
-            Sheet_Url : constant String := Trim (Data.Cell (Row, Url_At));
+            Sheet_Url : constant String := Trim (Cell (Data, Row, Url_At));
             Name      : constant String :=
-              (if Name_At = 0 then "" else Trim (Data.Cell (Row, Name_At)));
+              (if Name_At = 0 then "" else Trim (Cell (Data, Row, Name_At)));
             Mode_Text : constant String :=
               (if Mode_At = 0 then ""
                else Ada.Characters.Handling.To_Lower
-                      (Trim (Data.Cell (Row, Mode_At))));
+                      (Trim (Cell (Data, Row, Mode_At))));
             Label     : constant String :=
               (if Name = "" then "Schedules row" & Natural'Image (Row)
                else Name);
@@ -2626,7 +2627,7 @@ procedure Emailer is
                else
                   raise Usage_Error with
                     Label & ": Mode must be Dynamic or Static, not """
-                    & Trim (Data.Cell (Row, Mode_At)) & """";
+                    & Trim (Cell (Data, Row, Mode_At)) & """";
                end if;
                if Entry_For.Mode = Static then
                   Template := (Email_Text =>
@@ -2639,7 +2640,7 @@ procedure Emailer is
                   Read_Options (Sheet_Url, Global => False);
                   Finish_Schedule_Settings (Entry_For.Mode);
                exception
-                  when E : Usage_Error | Sheets_Error =>
+                  when E : Usage_Error | Sheet_Error =>
                      raise Usage_Error with
                        Label & ": " & Exception_Message (E);
                end;
@@ -2655,7 +2656,7 @@ procedure Emailer is
          raise Usage_Error with "the Schedules tab lists no schedules";
       end if;
    exception
-      when E : Sheets_Error =>
+      when E : Sheet_Error =>
          raise Usage_Error with "Scheduler sheet: " & Exception_Message (E);
    end Read_Schedules;
 
@@ -2667,8 +2668,8 @@ procedure Emailer is
    --  the notes and reports that follow a check.
    procedure Run_Schedule (Mode : Schedule_Mode) is
       --  Reads only the key file; problems here are fatal.
-      Book : constant Google_Sheets.Spreadsheet :=
-        Google_Sheets.Open (To_String (Url));
+      Book : constant Ada_Lib.Sheet.Spreadsheet_Type :=
+        Ada_Lib.Sheet.Open (To_String (Url));
    begin
       Schedule_Emails.Clear;
       Answers_Ready := False;
@@ -2678,11 +2679,8 @@ procedure Emailer is
             Wanted : constant String := To_String (Setting.Name);
          begin
             declare
-               Schedule : constant Google_Sheets.Sheet :=
-                 Google_Sheets.Open
-                   (Book,
-                    (if Wanted = "" then Google_Sheets.Url_Tab_Name (Book)
-                     else Wanted));
+               Schedule : constant Ada_Lib.Sheet.Handle_Type :=
+                 Ada_Lib.Sheet.Open (Book, Wanted);
             begin
                Sync_From_Responses (Schedule);
                case Mode is
@@ -2779,8 +2777,8 @@ begin
          if Each.Mode = Dynamic then
             Load (Each);
             declare
-               Book : constant Google_Sheets.Spreadsheet :=
-                 Google_Sheets.Open (To_String (Url));
+               Book : constant Ada_Lib.Sheet.Spreadsheet_Type :=
+                 Ada_Lib.Sheet.Open (To_String (Url));
             begin
                Tell_Everyone (Book);
             end;
@@ -2834,7 +2832,7 @@ exception
       end if;
       Usage;
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
-   when E : Google_Sheets.Sheets_Error | Reminder_Text.Template_Error =>
+   when E : Ada_Lib.Sheet.Sheet_Error | Reminder_Text.Template_Error =>
       Ada.Text_IO.Put_Line (Ada.Text_IO.Standard_Error,
                             "emailer: " & Exception_Message (E));
       Send_Crash_Notice (Exception_Message (E));

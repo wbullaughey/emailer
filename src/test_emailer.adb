@@ -6,15 +6,16 @@ with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
+with Ada_Lib.Sheet;
 with Base64_Codec;
 with Build_Info;
 with External_Tools;
 with Gmail_Smtp;
-with Google_Sheets;
 with Json_Lite;
 with Reminder_Text;
 with Schedule_Dates;         use type Schedule_Dates.Day_Number;
 with Sent_Log;
+with Sheet_Columns;
 with Twilio_Sms;
 
 procedure Test_Emailer is
@@ -96,32 +97,33 @@ begin
    end;
 
    --  Columns
-   Check (Google_Sheets.To_Column_Number ("A") = 1, "column A");
-   Check (Google_Sheets.To_Column_Number ("z") = 26, "column z");
-   Check (Google_Sheets.To_Column_Number ("AA") = 27, "column AA");
-   Check (Google_Sheets.To_Column_Number (" 12 ") = 12, "column 12");
-   Check_Equal (Google_Sheets.Column_Letters (27), "AA", "letters 27");
-   Check_Equal (Google_Sheets.Column_Letters (702), "ZZ", "letters 702");
-   Check_Equal (Google_Sheets.Column_Letters (703), "AAA", "letters 703");
+   Check (Sheet_Columns.To_Column ("A") = 1, "column A");
+   Check (Sheet_Columns.To_Column ("z") = 26, "column z");
+   Check (Sheet_Columns.To_Column ("AA") = 27, "column AA");
+   Check (Sheet_Columns.To_Column (" 12 ") = 12, "column 12");
+   Check_Equal (Ada_Lib.Sheet.To_Letters (27), "AA", "letters 27");
+   Check_Equal (Ada_Lib.Sheet.To_Letters (702), "ZZ", "letters 702");
+   Check_Equal (Ada_Lib.Sheet.To_Letters (703), "AAA", "letters 703");
    for N in 1 .. 2000 loop
-      Check (Google_Sheets.To_Column_Number (Google_Sheets.Column_Letters (N))
+      Check (Sheet_Columns.To_Column (Ada_Lib.Sheet.To_Letters (N))
              = N, "column round trip" & N'Image);
    end loop;
    for Bad of Texts'
      (Ada.Strings.Unbounded.To_Unbounded_String (""),
       Ada.Strings.Unbounded.To_Unbounded_String ("0"),
-      Ada.Strings.Unbounded.To_Unbounded_String ("A1"))
+      Ada.Strings.Unbounded.To_Unbounded_String ("A1"),
+      Ada.Strings.Unbounded.To_Unbounded_String ("18279"))
    loop
       begin
          declare
-            Col : constant Google_Sheets.Column_Number :=
-              Google_Sheets.To_Column_Number
+            Col : constant Ada_Lib.Sheet.Column_Type :=
+              Sheet_Columns.To_Column
                 (Ada.Strings.Unbounded.To_String (Bad));
          begin
             Check (False, "bad column rejected (got" & Col'Image & ")");
          end;
       exception
-         when Google_Sheets.Sheets_Error => null;
+         when Ada_Lib.Sheet.Sheet_Error => null;
       end;
    end loop;
 
@@ -245,19 +247,19 @@ begin
         (Key, "{""type"": ""service_account"", ""client_email"":"
               & " ""x@y.iam.gserviceaccount.com"", ""private_key"": ""k""}");
       declare
-         Book : constant Google_Sheets.Spreadsheet := Google_Sheets.Open
+         Book : constant Ada_Lib.Sheet.Spreadsheet_Type := Ada_Lib.Sheet.Open
            ("https://docs.google.com/spreadsheets/d/1AbC-d_E/edit"
             & "?gid=42#gid=42",
             Key);
       begin
-         Check_Equal (Google_Sheets.Spreadsheet_Id (Book), "1AbC-d_E",
+         Check_Equal (Ada_Lib.Sheet.Spreadsheet_Id (Book), "1AbC-d_E",
                       "url id");
       end;
       declare
-         Book : constant Google_Sheets.Spreadsheet :=
-           Google_Sheets.Open ("1AbC-d_E", Key);
+         Book : constant Ada_Lib.Sheet.Spreadsheet_Type :=
+           Ada_Lib.Sheet.Open ("1AbC-d_E", Key);
       begin
-         Check_Equal (Google_Sheets.Spreadsheet_Id (Book), "1AbC-d_E",
+         Check_Equal (Ada_Lib.Sheet.Spreadsheet_Id (Book), "1AbC-d_E",
                       "bare id");
       end;
    end;
