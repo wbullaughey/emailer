@@ -125,6 +125,14 @@ email.
 
 ## Options
 
+On an Options tab, column A is the option's name and column B its value. An
+option with several values has one in each of columns B, C and D:
+
+| Option | Value | Value 2 | Value 3 | Description |
+|---|---|---|---|---|
+| `TAB_1` | tab name | email template | text template (optional) | notes, ignored |
+| `TEMPLATE_FILE` | email template | text template (optional) | | |
+
 | option | |
 |---|---|
 | `--tab=NAME` | a tab to watch; repeat it for several tabs. Without it, the tab named by the URL is used |

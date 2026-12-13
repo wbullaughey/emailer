@@ -60,9 +60,9 @@ procedure Emailer is
            & " URL are skipped.");
       Say ("");
       Say ("Settings are rows of an Options tab: column A the option name"
-           & " and column B its value. Options with several fields separate"
-           & " them with colons, as in NAME:EMAIL_FILE:TEXT_FILE. Further"
-           & " columns are for notes and are ignored. Names ignore case, and"
+           & " and column B its value. Options with several values have the"
+           & " others in columns C and D, shown here with commas. Column E and"
+           & " later are for notes and are ignored. Names ignore case, and"
            & " a hyphen counts as an underscore (twilio-sid is TWILIO_SID)."
            & " A first row whose column A says Option is a heading, and rows"
            & " with a blank value are ignored.");
@@ -81,13 +81,13 @@ procedure Emailer is
       Say ("  DAYS_BEFORE        days before each date to send the email"
            & " (Static: 0 to 6, default 0, the day itself)");
       Say ("  RETURN_ADDRESS     Gmail address the email is sent from");
-      Say ("  TEMPLATE_FILE      optional EMAIL_FILE or EMAIL_FILE:TEXT_FILE"
-           & ", the templates for tabs that name none");
+      Say ("  TEMPLATE_FILE      optional EMAIL_FILE or EMAIL_FILE, TEXT_FILE"
+           & ": the templates for tabs that name none");
       Say ("  NUMBER_TABS        how many tabs to watch (Static: if omitted,"
            & " the tab called Schedule)");
       Say ("  TAB_1, TAB_2, ...  one row for each tab, numbered 1 to"
-           & " NUMBER_TABS: NAME, NAME:EMAIL_FILE or"
-           & " NAME:EMAIL_FILE:TEXT_FILE");
+           & " NUMBER_TABS: NAME; NAME, EMAIL_FILE; or"
+           & " NAME, EMAIL_FILE, TEXT_FILE");
       Say ("  PHONE_COLUMN       column of phone numbers (default C)");
       Say ("  CONSENT_COLUMN     column holding Yes once a volunteer ticks"
            & " the text consent box (default E)");
@@ -342,23 +342,9 @@ procedure Emailer is
       or else Name = "FROM" or else Name = "TWILIO_SID"
       or else Name = "TWILIO_FROM" or else Name = "FOLDER");
 
-   --  The Index-th of the colon-separated fields of an option's value, or ""
-   --  when it has fewer.
-   function Field (Value : String; Index : Positive) return String is
-      First : Positive := Value'First;
-      Colon : Natural;
-   begin
-      for I in 1 .. Index loop
-         Colon := Ada.Strings.Fixed.Index (Value (First .. Value'Last), ":");
-         if I = Index then
-            return Trim
-              (Value (First .. (if Colon = 0 then Value'Last else Colon - 1)));
-         end if;
-         exit when Colon = 0;
-         First := Colon + 1;
-      end loop;
-      return "";
-   end Field;
+   --  The values of one option row, from columns B, C and D. Most options
+   --  have only the first. Those not given are empty.
+   subtype Option_Values is Ada_Lib.Sheet.Value_Array (1 .. 3);
 
    --  Whether Name is TAB_ and a number, as in TAB_1.
    function Is_Tab_Option (Name : String) return Boolean is
@@ -368,16 +354,22 @@ procedure Emailer is
                   C in '0' .. '9'));
 
    --  Apply one option row from an Options tab: column A names the option
-   --  (see Option_Key) and column B gives its value, which may have several
-   --  fields (see Field). A row with a blank value is ignored. Global says
-   --  whether the row is on the Scheduler sheet (true) or on a schedule's
-   --  own sheet (false).
-   procedure Apply_Option (Name, Value : String; Global : Boolean)
+   --  (see Option_Key) and Values are the columns after it. A row with a
+   --  blank first value is ignored. Global says whether the row is on the
+   --  Scheduler sheet (true) or on a schedule's own sheet (false).
+   procedure Apply_Option
+     (Name : String; Values : Option_Values; Global : Boolean)
    is
-      use Ada_Lib.Sheet;
+      Value : constant String := Trim (To_String (Values (1)));
    begin
       if Value = "" then
          return;
+      elsif (Name = "TEMPLATE_FILE" or else Is_Tab_Option (Name))
+        and then Ada.Strings.Fixed.Index (Value, ":") /= 0
+      then
+         raise Usage_Error with
+           Name & " has its values in separate columns now, B, C and D, not"
+           & " separated by colons as in """ & Value & """";
       elsif Global and then not Is_Global_Option (Name) then
          raise Usage_Error with
            Name & " belongs on each schedule's Options tab, not the"
@@ -408,7 +400,7 @@ procedure Emailer is
       elsif Name = "RETURN_ADDRESS" then
          Return_Address := To_Unbounded_String (Value);
       elsif Name = "TEMPLATE_FILE" then
-         Template := Messages_From (Field (Value, 1), Field (Value, 2));
+         Template := Messages_From (Value, Trim (To_String (Values (2))));
       elsif Name = "NUMBER_TABS" then
          begin
             Number_Tabs := Positive'Value (Value);
@@ -429,17 +421,14 @@ procedure Emailer is
          begin
             if Number = 0 then
                raise Usage_Error with "tabs are numbered from TAB-1";
-            elsif Field (Value, 1) = "" then
-               raise Usage_Error with Name & " needs a tab name";
             elsif (for some Spec of Tab_Specs => Spec.Number = Number) then
                raise Usage_Error with Name & " is given more than once";
             end if;
             Tab_Specs.Append
               (Tab_Spec'(Number     => Number,
-                         Name       => To_Unbounded_String (Field (Value, 1)),
-                         Email_File => To_Unbounded_String (Field (Value, 2)),
-                         Text_File  =>
-                           To_Unbounded_String (Field (Value, 3))));
+                         Name       => To_Unbounded_String (Value),
+                         Email_File => Trim (Values (2), Ada.Strings.Both),
+                         Text_File  => Trim (Values (3), Ada.Strings.Both)));
          end;
       elsif Name = "PHONE_COLUMN" then
          Phone_Column := Sheet_Columns.To_Column (Value);
@@ -566,7 +555,8 @@ procedure Emailer is
             if Name /= "OPTION" then
                Apply_Option
                  (Name   => Name,
-                  Value  => Trim (Cell (Data, Row, 2)),
+                  Values => Slice (Data, Row, First_Column => 2,
+                                   Count => Option_Values'Length),
                   Global => Global);
             end if;
          end;
