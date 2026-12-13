@@ -1,0 +1,1 @@
+No one is signed up for {tab} on {short}. Can you cover it? Reply STOP to stop texts.

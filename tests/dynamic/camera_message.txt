@@ -1,0 +1,10 @@
+Subject: Sunday Streaming Camera operator on {date}
+
+Hi {name},
+
+You are scheduled to operate the camera on {date}.
+
+If you will be unable to do the camera on {date} please text wayne at 484-678-7757.
+
+Thanks, Much
+Wayne

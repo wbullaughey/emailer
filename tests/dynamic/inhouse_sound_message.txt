@@ -1,0 +1,10 @@
+Subject: Sunday In House Sound operator on {date}
+
+{name},
+
+You are scheduled on {date}.
+
+Let me know if you unable to do it on {date} please text Chris at 484-678-7757.
+
+Thanks, Much
+Chris
