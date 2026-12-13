@@ -276,6 +276,6 @@ gitignored, so build with `./build.sh` rather than `alr build` alone.
 | `ada_lib/` | submodule; its `Ada_Lib.Sheet` package does all reading and writing of Google Sheets. `ada_lib_sheet.gpr` compiles just the units it needs |
 | `sheet_columns` | columns given as letters or numbers in the Options tabs |
 | `gmail_smtp` | sends mail through smtp.gmail.com |
-| `json_lite`, `base64_codec`, `external_tools` | JSON, base64, running curl and openssl |
+| `json_lite`, `base64_codec`, `external_tools` | JSON, base64, running curl |
 | `schedule_dates`, `sent_log`, `reminder_text` | emailer's date parsing, sent record, and templates |
 | `emailer.adb` | the program |
