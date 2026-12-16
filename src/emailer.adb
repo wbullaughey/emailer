@@ -24,6 +24,7 @@ with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Build_Info;
+with GNAT.Sockets;
 with Google_Sheets;
 with Gmail_Smtp;
 with Twilio_Sms;
@@ -209,6 +210,18 @@ procedure Emailer is
    --  Whether to email the alert address every time the program starts.
    Notify_Start   : Boolean := False;
    Started        : constant Ada.Calendar.Time := Ada.Calendar.Clock;
+
+   --  The computer the program is running on, so the startup note says
+   --  which machine came up. This is gethostname, the network name, e.g.
+   --  MacBook-Pro.lan -- not the friendly name in System Settings. A
+   --  machine with no name set must not stop the note from going out.
+   function Host_Name return String is
+   begin
+      return GNAT.Sockets.Host_Name;
+   exception
+      when others =>
+         return "a computer with no name";
+   end Host_Name;
 
    --  When the last once-an-hour "still checking" line went to the log, so
    --  the log shows progress without an entry on every 10-minute cycle.
@@ -928,8 +941,9 @@ procedure Emailer is
       then
          return;
       end if;
-      Send_Note ("emailer started",
-                 "This note goes out every time the program starts, which"
+      Send_Note ("emailer started on " & Host_Name,
+                 "It started on " & Host_Name & "." & ASCII.LF
+                 & "This note goes out every time the program starts, which"
                  & " includes after a reboot or a power cut." & ASCII.LF);
       Start_Notice_Owed := False;
       Log ("sent the startup note to " & To_String (Alert_Address));
@@ -948,9 +962,9 @@ procedure Emailer is
                Sender      => To_String (Twilio_Sender),
                To_Number   => To_String (Alert_Phone),
                Message     =>
-                 "The schedule emailer started on the Mac. This text goes"
-                 & " out every time it starts, including after a reboot or"
-                 & " power cut.");
+                 "The schedule emailer started on " & Host_Name
+                 & ". This text goes out every time it starts, including"
+                 & " after a reboot or power cut.");
             Log ("texted the startup note to " & To_String (Alert_Phone));
          exception
             when E : others =>
