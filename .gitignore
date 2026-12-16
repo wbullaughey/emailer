@@ -33,7 +33,8 @@ test/
 # Editor and OS clutter
 .DS_Store
 **/.DS_Store
-slickedit/
+slickedit/*
+!slickedit/.gitignore
 *.vpwhistuxml
 *.vtg
 *.vpj
@@ -43,7 +44,9 @@ slickedit/
 tell.txt
 
 # Templates naming volunteers' phone numbers - kept on the Mac only.
-# The README describes the template format.
+# The README describes the template format. production/ holds the live
+# templates (dynamic/ and static/ subfolders); keep the whole tree local.
+/production/
 camera_message.txt
 camera_text.txt
 inhouse_message.txt
