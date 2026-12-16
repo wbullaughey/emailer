@@ -45,6 +45,96 @@ package body Schedule_Dates is
       return From_Civil (Year, Month, Day);
    end Today;
 
+   function Time_Now return Minute_Number is
+     (Integer'Min
+        (Integer (Float'Floor
+           (Float (Ada.Calendar.Seconds (Ada.Calendar.Clock)) / 60.0)),
+         Minute_Number'Last));
+
+   procedure Parse_Time
+     (Value : String; Valid : out Boolean; Time : out Minute_Number)
+   is
+      use Ada.Strings.Fixed;
+      Text : constant String := Trim (Value, Ada.Strings.Both);
+
+      function Is_Digits (S : String) return Boolean is
+        (S'Length in 1 .. 2 and then (for all C of S => C in '0' .. '9'));
+
+      --  Half is "a" or "p", or "" for a 24 hour time.
+      procedure Accept_Clock (Clock, Half : String) is
+         Colon : constant Natural := Index (Clock, ":");
+         Hours : constant String :=
+           (if Colon = 0 then Clock else Clock (Clock'First .. Colon - 1));
+         Tail  : constant String :=
+           (if Colon = 0 then "00" else Clock (Colon + 1 .. Clock'Last));
+         --  Without the seconds of 7:00:00.
+         Rest  : constant String :=
+           (if Tail'Length = 5 and then Tail (Tail'First + 2) = ':'
+              and then Is_Digits (Tail (Tail'First + 3 .. Tail'Last))
+            then Tail (Tail'First .. Tail'First + 1) else Tail);
+         Hour, Minute : Natural;
+      begin
+         --  "7" alone could be anything, so it needs minutes or a half.
+         if not Is_Digits (Hours) or else not Is_Digits (Rest)
+           or else Rest'Length /= 2 or else (Colon = 0 and then Half = "")
+         then
+            return;
+         end if;
+         Hour := Natural'Value (Hours);
+         Minute := Natural'Value (Rest);
+         if Minute > 59 or else Hour > 23
+           or else (Half /= "" and then Hour not in 1 .. 12)
+         then
+            return;
+         end if;
+         if Half /= "" then
+            Hour := Hour mod 12 + (if Half = "p" then 12 else 0);
+         end if;
+         Time := Hour * 60 + Minute;
+         Valid := True;
+      end Accept_Clock;
+
+      --  Text in lower case without spaces and dots: "7:00pm".
+      Short : String (1 .. Text'Length);
+      Last  : Natural := 0;
+   begin
+      Valid := False;
+      Time := 0;
+      if Text = "" then
+         return;
+      end if;
+
+      if Text (Text'First) in '0' .. '9'
+        and then Index (Text, ".") > 0
+        and then (for all C of Text => C in '0' .. '9' | '.' | 'E' | 'e' | '-')
+      then
+         declare
+            Days : constant Long_Float := Long_Float'Value (Text);
+         begin
+            --  Rounded, as Sheets has 7:00 PM as 0.791666666666667.
+            Time := Integer ((Days - Long_Float'Floor (Days)) * 1440.0)
+              mod 1440;
+            Valid := True;
+         exception
+            when Constraint_Error =>
+               null;
+         end;
+         return;
+      end if;
+
+      for C of Ada.Characters.Handling.To_Lower (Text) loop
+         if C not in ' ' | '.' then
+            Last := Last + 1;
+            Short (Last) := C;
+         end if;
+      end loop;
+      if Last > 2 and then Short (Last - 1 .. Last) in "am" | "pm" then
+         Accept_Clock (Short (1 .. Last - 2), Short (Last - 1 .. Last - 1));
+      else
+         Accept_Clock (Short (1 .. Last), "");
+      end if;
+   end Parse_Time;
+
    --  1970-01-01 was a Thursday.
    function Weekday_Of (Date : Day_Number) return Weekday_Number is
      (Weekday_Number ((Integer (Date) + 4) mod 7));
@@ -174,6 +264,13 @@ package body Schedule_Dates is
    begin
       return (1 .. Width - Integer'Min (Width, Image'Length) => '0') & Image;
    end Pad;
+
+   function Time_Image (Time : Minute_Number) return String is
+      Hour : constant Natural := (Time / 60 + 11) mod 12 + 1;
+   begin
+      return Pad (Hour, 1) & ":" & Pad (Time mod 60, 2)
+        & (if Time < 12 * 60 then " AM" else " PM");
+   end Time_Image;
 
    function Iso_Image (Date : Day_Number) return String is
       Y, M, D : Integer;

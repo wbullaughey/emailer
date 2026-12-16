@@ -52,6 +52,29 @@ Who hears about a date, in order:
 | DAYS_BEFORE days ahead | the people with a box ticked | one email each |
 | DAYS_BEFORE days ahead (`UNASSIGNED_EMAIL`) | the alert recipients (`--alert-email`, `--alert-text`), or the first person on the tab if neither is set | still no box ticked |
 
+## Special events
+
+A schedule tab, Dynamic or Static, can have a second table below the people,
+for events that each have their own date and time. It starts with a row whose
+first column says `Special Events`, and that row has the headings
+`Description`, `Date`, `Time` and `Person`, in any columns. The schedule above
+it ends at the row before.
+
+- Person is a name from the tab's name column. The email address, phone number,
+  preference and consent come from that person's row.
+- The person is told `DAYS_BEFORE` days ahead, by email or text as they prefer.
+  They hear about every event, not just the next one. The message names the
+  event; its wording is built in, the tab's template files are not used.
+- With Person empty, the notices for a date or job nobody is scheduled for go
+  out, to the same people and as many days ahead, if the Options tab has them.
+- Once the date and time have passed, the description, date and time are erased
+  from the sheet. The person stays. An event without a time it can read is
+  erased the day after. A dry run erases nothing.
+- A changed description, date or time makes it a new event, which is announced
+  again.
+- A name that isn't on the tab, or a date or time it can't read, is logged and
+  included in the daily failure report.
+
 ## Static schedules
 
 A schedule whose Mode is Static on the Scheduler's Schedules tab has a column
@@ -100,7 +123,9 @@ You are ushering on {date}.
 Placeholders: `{name}`, `{email}`, `{date}` (Sunday, September 20, 2026),
 `{when}` (today / tomorrow / in 3 days), `{days}`, `{tab}` (the tab name,
 so one template can serve several tabs).
-In a Static schedule there are also `{job}` and `{description}`.
+In a Static schedule there are also `{job}` and `{description}`. Notices that
+nobody is scheduled for a special event can also use `{description}` and
+`{time}`.
 
 ## Form answers
 

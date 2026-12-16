@@ -9,6 +9,9 @@
 --  about their next date that has not passed, once that date is at most
 --  DAYS_BEFORE days away. Later dates wait until they become the next one.
 --  Runs until killed.
+--
+--  A tab may have a second table below the people, of special events. It
+--  starts with a row of headings whose first column says Special Events.
 
 with Ada.Calendar.Formatting;
 with Ada.Calendar.Time_Zones;
@@ -59,6 +62,12 @@ procedure Emailer is
            & " forward) or Static (a column per job, each done on its own"
            & " day of the week). Rows without a"
            & " URL are skipped.");
+      Say ("");
+      Say ("A schedule tab can have a second table below the people, for"
+           & " special events. It starts with a row whose first column says"
+           & " Special Events and which has the headings Description, Date,"
+           & " Time and Person, a name from the tab. Events are erased once"
+           & " they are over.");
       Say ("");
       Say ("Settings are rows of an Options tab: column A the option name"
            & " and column B its value. Options with several values have the"
@@ -312,6 +321,29 @@ procedure Emailer is
    Twilio_Token   : Unbounded_String;
 
    type Channel_Kind is (By_Email, By_Text);
+
+   --  The row with the headings of a schedule tab's special events, or 0 when
+   --  it has none. The people are above it.
+   function Events_Row (Data : Ada_Lib.Sheet.Grid_Type) return Natural is
+   begin
+      for Row in 1 .. Ada_Lib.Sheet.Row_Count (Data) loop
+         if Ada.Characters.Handling.To_Lower
+              (Trim (Ada_Lib.Sheet.Cell (Data, Row, 1))) = "special events"
+         then
+            return Row;
+         end if;
+      end loop;
+      return 0;
+   end Events_Row;
+
+   --  The last row of a schedule tab before its special events.
+   function Last_Schedule_Row (Data : Ada_Lib.Sheet.Grid_Type) return Natural
+   is
+      Events : constant Natural := Events_Row (Data);
+   begin
+      return (if Events = 0 then Ada_Lib.Sheet.Row_Count (Data)
+              else Events - 1);
+   end Last_Schedule_Row;
    Dry_Run        : Boolean := False;
    Once           : Boolean := False;
    --  --tell: read a one-off message from standard input and email it to
@@ -866,7 +898,8 @@ procedure Emailer is
       Date          : Schedule_Dates.Day_Number;
       Send_Day      : Schedule_Dates.Day_Number;
       Job           : String := "";
-      Description   : String := "")
+      Description   : String := "";
+      Time          : String := "")
    is
       Pattern   : constant Reminder_Text.Template :=
         (if Channel = By_Text and then Messages.Has_Text
@@ -879,10 +912,10 @@ procedure Emailer is
       To_Name   : constant String := (if Name = "" then Address else Name);
       Subject   : constant String := Reminder_Text.Fill
         (To_String (Pattern.Subject), To_Name, Address, Date_Text, Days, Tab,
-         Short, Job, Description);
+         Short, Job, Description, Time);
       Body_Text : constant String := Reminder_Text.Fill
         (To_String (Pattern.Body_Text), To_Name, Address, Date_Text, Days, Tab,
-         Short, Job, Description);
+         Short, Job, Description, Time);
 
       --  Print the message for a dry run, indented under its log line.
       procedure Show_Body is
@@ -1090,7 +1123,7 @@ procedure Emailer is
                      Data     : constant Grid_Type :=
                        Read_All (Schedule, Unformatted);
                   begin
-                     for Row in 1 .. Row_Count (Data) loop
+                     for Row in 1 .. Last_Schedule_Row (Data) loop
                         declare
                            Address : constant String :=
                              Trim (Cell (Data, Row, Email_Column));
@@ -1293,7 +1326,7 @@ procedure Emailer is
             Schedule : constant Handle_Type := Open (Book, Wanted);
             Data     : constant Grid_Type := Read_All (Schedule, Unformatted);
          begin
-            for Row in 1 .. Row_Count (Data) loop
+            for Row in 1 .. Last_Schedule_Row (Data) loop
                declare
                   Address  : constant String :=
                     Trim (Cell (Data, Row, Email_Column));
@@ -1448,7 +1481,7 @@ procedure Emailer is
          Email_At, Name_At, Pref_At, Consent_At, Stamp_At : Natural := 0;
       begin
          --  Every email on this tab, for the form-mismatch check.
-         for Row in 3 .. Row_Count (Sched) loop
+         for Row in 3 .. Last_Schedule_Row (Sched) loop
             declare
                Address : constant String :=
                  Ada.Characters.Handling.To_Lower
@@ -1547,7 +1580,7 @@ procedure Emailer is
             return;
          end if;
 
-         for Row in 3 .. Row_Count (Sched) loop
+         for Row in 3 .. Last_Schedule_Row (Sched) loop
             declare
                Address : constant String :=
                  Ada.Characters.Handling.To_Lower
@@ -1683,6 +1716,365 @@ procedure Emailer is
       end loop;
    end Notify_Form_Mismatches;
 
+   --  The special events of a schedule tab, in the rows below its Special
+   --  Events row. That row has the headings Description, Date, Time and
+   --  Person. Person is the name of somebody on the tab, whose own row says
+   --  how to reach them. They are told DAYS_BEFORE days ahead, like for the
+   --  other dates, but about every event and not just the next one. Events
+   --  nobody is scheduled for are announced as the tab's empty dates are.
+   --
+   --  Data is the tab, People everyone on it. Once an event is over its
+   --  description, date and time are erased from the sheet.
+   procedure Check_Events
+     (Book       : Ada_Lib.Sheet.Spreadsheet_Type;
+      Schedule   : Ada_Lib.Sheet.Handle_Type;
+      Data       : Ada_Lib.Sheet.Grid_Type;
+      Mode       : Schedule_Mode;
+      People     : Person_Vectors.Vector;
+      Sent_Count : in out Natural;
+      Failed     : in out Natural)
+   is
+      use Ada_Lib.Sheet;
+      Tab      : constant String := Tab_Name (Schedule);
+      Headings : constant Natural := Events_Row (Data);
+      Today    : constant Schedule_Dates.Day_Number := Schedule_Dates.Today;
+      Now      : constant Schedule_Dates.Minute_Number :=
+        Schedule_Dates.Time_Now;
+
+      --  A problem with what is in the sheet, logged once and included in the
+      --  daily report until it is fixed.
+      procedure Complain (Message : String) is
+         Text : constant String := Tab & ": special events: " & Message;
+      begin
+         Note_Problem (Text);
+         if not Warned.Contains (Text) then
+            Warned.Include (Text);
+            Failed := Failed + 1;
+            Log (Text);
+         end if;
+      end Complain;
+
+      procedure Fail (Message : String) is
+      begin
+         Failed := Failed + 1;
+         Log (Tab & ": " & Message);
+         Note_Problem (Tab & ": " & Message);
+      end Fail;
+
+      function Heading_Column (Heading : String) return Natural is
+      begin
+         for Column in 1 .. Column_Count (Data, Headings) loop
+            if Ada.Characters.Handling.To_Lower
+                 (Trim (Cell (Data, Headings, Column))) = Heading
+            then
+               return Column;
+            end if;
+         end loop;
+         Complain ("there is no column headed " & Heading & " in row"
+                   & Headings'Image);
+         return 0;
+      end Heading_Column;
+
+      --  The person called Name. Rows are searched and not People, as in a
+      --  Dynamic schedule that has only one person for each address.
+      procedure Find_Person
+        (Name : String; Found : out Boolean; Who : out Person)
+      is
+         function Lower (S : String) return String is
+           (Ada.Characters.Handling.To_Lower (Trim (S)));
+      begin
+         Found := False;
+         Who := (Row => 1, others => <>);
+         for Row in 1 .. Headings - 1 loop
+            if Lower (Cell (Data, Row, Name_Column)) = Lower (Name)
+              and then Looks_Like_Address
+                         (Trim (Cell (Data, Row, Email_Column)))
+            then
+               declare
+                  function Text (Column : Column_Type) return Unbounded_String
+                  is (To_Unbounded_String (Trim (Cell (Data, Row, Column))));
+               begin
+                  Who :=
+                    (Name      => Text (Name_Column),
+                     Address   => Text (Email_Column),
+                     Phone     => Text (Phone_Column),
+                     Prefers   => Text (Prefer_Column),
+                     Consented =>
+                       Lower (Cell (Data, Row, Consent_Column)) in
+                         "true" | "yes",
+                     Row       => Row,
+                     others    => <>);
+                  Found := True;
+                  return;
+               end;
+            end if;
+         end loop;
+      end Find_Person;
+
+      Description_At, Date_At, Time_At, Person_At : Natural;
+
+      procedure Check_Event (Row : Positive; Date : Schedule_Dates.Day_Number)
+      is
+         Given       : constant String :=
+           Trim (Cell (Data, Row, Description_At));
+         Description : constant String :=
+           (if Given = "" then "special event" else Given);
+         Time_Cell   : constant String := Trim (Cell (Data, Row, Time_At));
+         Has_Time    : Boolean;
+         Time        : Schedule_Dates.Minute_Number;
+
+         function Time_Text return String is
+           (if Has_Time then Schedule_Dates.Time_Image (Time)
+            elsif Time_Cell = "" then "a time to be announced"
+            else Time_Cell);
+
+         --  Without a time it can read, an event is over when its day is.
+         function Is_Over return Boolean is
+           (Date < Today
+            or else (Date = Today and then Has_Time and then Now >= Time));
+
+         --  Somebody may have moved or changed the event since the tab was
+         --  read, and then it isn't erased. The date goes last, so that the
+         --  rest is tried again if that fails.
+         procedure Erase (Done : out Boolean) is
+            Width : constant Positive :=
+              Positive'Max (Positive'Max (Description_At, Date_At),
+                            Positive'Max (Time_At, Person_At));
+            Cells : constant Value_Array :=
+              Read_Array (Schedule, Row, 1, Width, Unformatted);
+         begin
+            if (for some Column in 1 .. Width =>
+                  To_String (Cells (Column)) /= Cell (Data, Row, Column))
+            then
+               Done := False;
+               return;
+            end if;
+            Write (Schedule, Row, Description_At, "");
+            Write (Schedule, Row, Time_At, "");
+            Write (Schedule, Row, Date_At, "");
+            Done := True;
+         end Erase;
+
+         --  Send Who a message once the event is at most Ahead days away but
+         --  still more than After days. Kind tells its entry in the sent log
+         --  from those of the event's other messages.
+         procedure Send
+           (Who          : Person;
+            Channel      : Channel_Kind;
+            Messages     : Message_Set;
+            Label        : String;
+            Ahead, After : Integer;
+            Kind, Note   : String)
+         is
+            Address  : constant String := To_String (Who.Address);
+            Send_Day : constant Schedule_Dates.Day_Number :=
+              (if Dry_Run
+               then Schedule_Dates.Day_Number'Max
+                      (Today, Date - Schedule_Dates.Day_Number (Ahead))
+               else Today);
+            Days     : constant Integer := Integer (Date - Send_Day);
+            Key      : constant String :=
+              Spreadsheet_Id (Book) & "|" & Tab & "|"
+              & Ada.Characters.Handling.To_Lower
+                  (Address & "|" & To_String (Who.Name))
+              & "|" & Schedule_Dates.Iso_Image (Date) & "|" & Time_Text
+              & "|" & Description & "|" & Kind;
+
+            procedure Deliver (Channel : Channel_Kind) is
+            begin
+               if Sent.Contains
+                    (Key & (if Channel = By_Text then "|text" else ""))
+               then
+                  if Dry_Run then
+                     Log (Tab & ": already sent to " & Address & " about "
+                          & Description & " on "
+                          & Schedule_Dates.Long_Image (Date)
+                          & (if Channel = By_Text then " (text)" else ""));
+                  end if;
+                  return;
+               end if;
+               Send_Reminder
+                 ((if Mode = Dynamic then Label else Tab), Messages, Who,
+                  Channel, Date, Send_Day, Label, Description, Time_Text);
+               if not Dry_Run then
+                  Record_Sent
+                    (Who, Channel, Key,
+                     Tab & " for " & Description & " on "
+                     & Schedule_Dates.Iso_Image (Date) & Note);
+               end if;
+               Sent_Count := Sent_Count + 1;
+            end Deliver;
+         begin
+            if Days > Ahead or else Days <= After then
+               return;
+            end if;
+            Deliver (Channel);
+         exception
+            when E : Gmail_Smtp.Send_Error | Twilio_Sms.Sms_Unavailable =>
+               Fail ("could not reach " & Address & " about " & Description
+                     & ": " & Exception_Message (E));
+            when E : Twilio_Sms.Sms_Error =>
+               --  The number is no good, so email instead, unless the email
+               --  has gone already.
+               Fail ("could not text " & Address & " about " & Description
+                     & ": " & Exception_Message (E));
+               if Address /= "" and then not Sent.Contains (Key) then
+                  begin
+                     Deliver (By_Email);
+                  exception
+                     when F : Gmail_Smtp.Send_Error =>
+                        Fail ("the email to " & Address & " also failed: "
+                              & Exception_Message (F));
+                  end;
+               end if;
+         end Send;
+
+         --  Send Who a message by the channels they want.
+         procedure Tell
+           (Who          : Person;
+            Messages     : Message_Set;
+            Label        : String;
+            Ahead, After : Integer;
+            Kind, Note   : String) is
+         begin
+            for Channel in Channel_Kind loop
+               if Wants (Who, Channel) then
+                  Send (Who, Channel, Messages, Label, Ahead, After, Kind,
+                        Note);
+               end if;
+            end loop;
+            Sent.Write_Held;
+         end Tell;
+
+         --  Nobody is scheduled: tell the same people as for an empty date
+         --  of a Dynamic schedule, or an empty job of a Static one.
+         procedure Report_Empty is
+            --  What nobody is scheduled for: the {tab} of the messages, or
+            --  the {job} of those of a Static schedule.
+            Label : constant String :=
+              (if Mode = Dynamic
+               then Tab & " (special event: " & Description & ", " & Time_Text
+                 & ")"
+               else "the special event " & Description & ", " & Time_Text
+                 & ",");
+            Note  : constant String := ", nobody signed up";
+            Alert : constant Person :=
+              (Address => Alert_Address, Phone => Alert_Phone,
+               Consented => True, Row => 1, others => <>);
+         begin
+            if Mode = Dynamic and then Has_Early then
+               for P of People loop
+                  Tell (P, Early, Label, Early_Days, Days_Before,
+                        "event-unassigned-early", Note & " (early warning)");
+               end loop;
+            end if;
+            if not Has_Unassigned then
+               null;
+            elsif Mode = Static then
+               for P of People loop
+                  Tell (P, Unassigned, Label, Days_Before, -1,
+                        "event-unassigned", Note);
+               end loop;
+            elsif Alert_Address /= Null_Unbounded_String
+              or else Alert_Phone /= Null_Unbounded_String
+            then
+               if Alert_Address /= Null_Unbounded_String then
+                  Send (Alert, By_Email, Unassigned, Label, Days_Before, -1,
+                        "event-unassigned", Note);
+               end if;
+               if Alert_Phone /= Null_Unbounded_String then
+                  Send (Alert, By_Text, Unassigned, Label, Days_Before, -1,
+                        "event-unassigned", Note);
+               end if;
+               Sent.Write_Held;
+            elsif not People.Is_Empty then
+               Tell (People.First_Element, Unassigned, Label, Days_Before, -1,
+                     "event-unassigned", Note);
+            end if;
+         end Report_Empty;
+
+         Name  : constant String := Trim (Cell (Data, Row, Person_At));
+         Found : Boolean;
+         Who   : Person;
+      begin
+         Schedule_Dates.Parse_Time (Time_Cell, Has_Time, Time);
+         if Time_Cell /= "" and then not Has_Time then
+            Complain ("row" & Row'Image & ": """ & Time_Cell
+                      & """ is not a time");
+         end if;
+
+         if Is_Over then
+            declare
+               Done : Boolean := True;
+            begin
+               if not Dry_Run then
+                  Erase (Done);
+               end if;
+               if Done then
+                  Log (Tab
+                       & (if Dry_Run then ": would erase " else ": erased ")
+                       & Description & " on "
+                       & Schedule_Dates.Long_Image (Date) & " at "
+                       & Time_Text & ", which is over");
+               end if;
+            end;
+         elsif Name = "" then
+            Report_Empty;
+         else
+            Find_Person (Name, Found, Who);
+            if Found then
+               Tell (Who,
+                     (Email_Text => Reminder_Text.Default_Event_Template
+                                      (With_Tab => Mode = Dynamic),
+                      Text_Text  => Reminder_Text.Default_Event_Text
+                                      (With_Tab => Mode = Dynamic),
+                      Has_Text   => True),
+                     Tab, Days_Before, -1, "event", "");
+            else
+               Complain ("row" & Row'Image & ": nobody on the schedule is"
+                         & " called """ & Name & """");
+            end if;
+         end if;
+      exception
+         when E : Sheet_Error =>
+            Fail ("could not erase " & Description & ": "
+                  & Exception_Message (E));
+      end Check_Event;
+
+   begin
+      if Headings = 0 then
+         return;
+      end if;
+      Description_At := Heading_Column ("description");
+      Date_At := Heading_Column ("date");
+      Time_At := Heading_Column ("time");
+      Person_At := Heading_Column ("person");
+      if Description_At = 0 or else Date_At = 0 or else Time_At = 0
+        or else Person_At = 0
+      then
+         return;
+      end if;
+
+      for Row in Headings + 1 .. Row_Count (Data) loop
+         declare
+            Text  : constant String := Trim (Cell (Data, Row, Date_At));
+            Valid : Boolean;
+            Date  : Schedule_Dates.Day_Number;
+         begin
+            --  A row without a date is empty, or an event that was erased.
+            if Text /= "" then
+               Schedule_Dates.Parse (Text, Valid, Date);
+               if Valid then
+                  Check_Event (Row, Date);
+               else
+                  Complain ("row" & Row'Image & ": """ & Text
+                            & """ is not a date");
+               end if;
+            end if;
+         end;
+      end loop;
+   end Check_Events;
+
    procedure Check_Schedule (Book     : Ada_Lib.Sheet.Spreadsheet_Type;
                              Schedule : Ada_Lib.Sheet.Handle_Type;
                              Messages : Message_Set)
@@ -1721,7 +2113,7 @@ procedure Emailer is
       end Index_Of;
    begin
       --  Find each person's earliest date that has not passed.
-      for Row in 1 .. Row_Count (Data) loop
+      for Row in 1 .. Last_Schedule_Row (Data) loop
          declare
             Address : constant String := Trim (Cell (Data, Row, Email_Column));
             Name    : constant String := Trim (Cell (Data, Row, Name_Column));
@@ -2012,12 +2404,12 @@ procedure Emailer is
                end if;
             end Notify;
          begin
-            for Row in 1 .. Row_Count (Data) loop
+            for Row in 1 .. Last_Schedule_Row (Data) loop
                Widest := Natural'Max (Widest, Column_Count (Data, Row));
             end loop;
             --  Dates come from the tab's own date row: any row that is not
             --  somebody's row, so it has no email address.
-            for Row in 1 .. Row_Count (Data) loop
+            for Row in 1 .. Last_Schedule_Row (Data) loop
                if not Looks_Like_Address
                         (Trim (Cell (Data, Row, Email_Column)))
                then
@@ -2144,6 +2536,9 @@ procedure Emailer is
             end if;
          end;
       end if;
+
+      Check_Events (Book, Schedule, Data, Dynamic, People,
+                    Sent_Count, Failed);
 
       if not Summarized.Contains (Tab)
         or else Sent_Count > 0 or else Failed > 0
@@ -2379,7 +2774,7 @@ procedure Emailer is
       end Check_Job;
 
    begin
-      for Row in 1 .. Row_Count (Data) loop
+      for Row in 1 .. Last_Schedule_Row (Data) loop
          Widest := Natural'Max (Widest, Column_Count (Data, Row));
          if Looks_Like_Address (Trim (Cell (Data, Row, Email_Column))) then
             declare
@@ -2416,6 +2811,9 @@ procedure Emailer is
             end;
          end loop;
       end if;
+
+      Check_Events (Book, Schedule, Data, Static, People,
+                    Sent_Count, Failed);
 
       if not Summarized.Contains (Tab)
         or else Sent_Count > 0 or else Failed > 0

@@ -21,6 +21,23 @@ package body Reminder_Text is
           & "This is a reminder that you are scheduled for {job} on {date}"
           & " ({when})." & LF & LF & "{description}" & LF)));
 
+   function Default_Event_Template (With_Tab : Boolean) return Template is
+     ((Subject   => To_Unbounded_String
+         ("Reminder: {description} on {date} at {time}"),
+       Body_Text => To_Unbounded_String
+         ("Hello {name}," & LF & LF
+          & "This is a reminder that you are scheduled for "
+          & (if With_Tab then "{tab} at " else "")
+          & "a special event ({when})." & LF & LF
+          & "{description}" & LF & "{date} at {time}" & LF)));
+
+   function Default_Event_Text (With_Tab : Boolean) return Template is
+     ((Subject   => Null_Unbounded_String,
+       Body_Text => To_Unbounded_String
+         ("You are scheduled for " & (if With_Tab then "{tab} at " else "")
+          & "a special event: {description},"
+          & " {short} at {time}. Reply STOP to stop texts.")));
+
    --  Read_File is called here, not in a declaration, so that a missing
    --  file reaches the handler below instead of escaping as IO_Failed.
    function Read_Template_File (Path : String) return String is
@@ -74,7 +91,8 @@ package body Reminder_Text is
       Tab        : String := "";
       Short_Date : String := "";
       Job         : String := "";
-      Description : String := "") return String
+      Description : String := "";
+      Time        : String := "") return String
    is
       Days_Image : constant String :=
         Ada.Strings.Fixed.Trim (Natural'Image (Days_Until), Ada.Strings.Left);
@@ -115,6 +133,8 @@ package body Reminder_Text is
             Replace ("{job}", Job);
          elsif At_Word ("{description}") then
             Replace ("{description}", Description);
+         elsif At_Word ("{time}") then
+            Replace ("{time}", Time);
          else
             Append (Result, Pattern (I));
             I := I + 1;

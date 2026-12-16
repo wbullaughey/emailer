@@ -17,6 +17,20 @@ package Schedule_Dates is
    --  date outside 1990 .. 2200, sets Valid to False.
    procedure Parse (Value : String; Valid : out Boolean; Date : out Day_Number);
 
+   --  Minutes since midnight.
+   subtype Minute_Number is Natural range 0 .. 24 * 60 - 1;
+
+   --  The time now in the local time zone.
+   function Time_Now return Minute_Number;
+
+   --  Accepts the time of a Google Sheets serial date, which is a fraction
+   --  of a day ("0.75", "46285.75"), or text in the forms 19:00, 7:00 PM,
+   --  7 pm and 7:00 p.m. Anything else sets Valid to False.
+   procedure Parse_Time
+     (Value : String; Valid : out Boolean; Time : out Minute_Number);
+
+   function Time_Image (Time : Minute_Number) return String;   --  7:00 PM
+
    --  Days of the week, counted from Sunday = 0.
    type Weekday_Number is range 0 .. 6;
 

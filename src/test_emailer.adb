@@ -416,6 +416,52 @@ begin
       Check (Next_Weekday (5, Saturday) = Saturday + 6, "six days on");
    end;
 
+   --  Times of day, as Sheets gives them and as people type them.
+   declare
+      use Schedule_Dates;
+      Valid : Boolean;
+      Time  : Minute_Number;
+
+      procedure Expect (Text, Image : String) is
+      begin
+         Parse_Time (Text, Valid, Time);
+         Check (Valid, "time " & Text);
+         Check_Equal (Time_Image (Time), Image, "time image " & Text);
+      end Expect;
+
+      procedure Reject (Text : String) is
+      begin
+         Parse_Time (Text, Valid, Time);
+         Check (not Valid, "not a time: " & Text);
+      end Reject;
+   begin
+      Expect ("0.791666666666667", "7:00 PM");
+      Expect ("46285.5", "12:00 PM");
+      Expect ("6.94444444444444E-4", "12:01 AM");
+      Expect ("0.99999", "12:00 AM");
+      Expect ("19:05", "7:05 PM");
+      Expect (" 7:30 pm ", "7:30 PM");
+      Expect ("7 PM", "7:00 PM");
+      Expect ("5:00:00 PM", "5:00 PM");
+      Expect ("7:30 p.m.", "7:30 PM");
+      Expect ("12 AM", "12:00 AM");
+      Expect ("12:15 PM", "12:15 PM");
+      Reject ("");
+      Reject ("7");
+      Reject ("25:00");
+      Reject ("13 PM");
+      Reject ("7:5 PM");
+      Reject ("7:60");
+      Reject ("7:00:");
+      Reject ("pm");
+      Reject ("evening");
+   end;
+
+   Check_Equal
+     (Reminder_Text.Fill ("{description} at {time}", "", "", "", 0,
+                          Description => "Concert", Time => "7:00 PM"),
+      "Concert at 7:00 PM", "event placeholders");
+
    Check_Equal
      (Reminder_Text.Fill ("{job}: {description}", "", "", "", 0,
                           Job => "Job 1", Description => "Sweep"),
