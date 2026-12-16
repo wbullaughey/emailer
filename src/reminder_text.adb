@@ -1,42 +1,158 @@
+with Ada.Containers.Vectors;
+with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada_Lib.Directory;
+with Ada_Lib.Template.Compile;
+with Ada_Lib.Template.Parameters;
 
 package body Reminder_Text is
 
    use Ada.Strings.Unbounded;
 
+   package Template_Parameters renames Ada_Lib.Template.Parameters;
+
+   --  For "&", which joins the schedule's variables to the contacts.
+   use type Template_Parameters.Parameter_Array;
+
    LF : constant Character := ASCII.LF;
 
+   --  A variable the templates can name. Each is allocated once and given a
+   --  new value for every message, so a run that lasts for months does not
+   --  leak a parameter per reminder.
+   function New_Parameter
+     (Name : String) return Template_Parameters.String_Parameter_Access
+   is
+      Result : constant Template_Parameters.String_Parameter_Access :=
+        new Template_Parameters.String_Parameter_Type;
+   begin
+      Ada_Lib.Template.Initialize
+        (Ada_Lib.Template.Named_Parameter_Type (Result.all), Name);
+      Template_Parameters.Set (Result.all, 1, "");
+      return Result;
+   end New_Parameter;
+
+   --  The variables that come from the schedule, one per message.
+   Name_Parameter        : constant Template_Parameters.String_Parameter_Access
+     := New_Parameter ("name");
+   Email_Parameter       : constant Template_Parameters.String_Parameter_Access
+     := New_Parameter ("email");
+   Date_Parameter        : constant Template_Parameters.String_Parameter_Access
+     := New_Parameter ("date");
+   When_Parameter        : constant Template_Parameters.String_Parameter_Access
+     := New_Parameter ("when");
+   Days_Parameter        : constant Template_Parameters.String_Parameter_Access
+     := New_Parameter ("days");
+   Tab_Parameter         : constant Template_Parameters.String_Parameter_Access
+     := New_Parameter ("tab");
+   Sheet_Parameter       : constant Template_Parameters.String_Parameter_Access
+     := New_Parameter ("sheet");
+   Short_Parameter       : constant Template_Parameters.String_Parameter_Access
+     := New_Parameter ("short");
+   Job_Parameter         : constant Template_Parameters.String_Parameter_Access
+     := New_Parameter ("job");
+   Description_Parameter : constant Template_Parameters.String_Parameter_Access
+     := New_Parameter ("description");
+   Time_Parameter        : constant Template_Parameters.String_Parameter_Access
+     := New_Parameter ("time");
+
+   function Schedule_Parameters return Template_Parameters.Parameter_Array is
+     (Ada_Lib.Template.Named_Parameter_Class_Access (Name_Parameter),
+      Ada_Lib.Template.Named_Parameter_Class_Access (Email_Parameter),
+      Ada_Lib.Template.Named_Parameter_Class_Access (Date_Parameter),
+      Ada_Lib.Template.Named_Parameter_Class_Access (When_Parameter),
+      Ada_Lib.Template.Named_Parameter_Class_Access (Days_Parameter),
+      Ada_Lib.Template.Named_Parameter_Class_Access (Tab_Parameter),
+      Ada_Lib.Template.Named_Parameter_Class_Access (Sheet_Parameter),
+      Ada_Lib.Template.Named_Parameter_Class_Access (Short_Parameter),
+      Ada_Lib.Template.Named_Parameter_Class_Access (Job_Parameter),
+      Ada_Lib.Template.Named_Parameter_Class_Access (Description_Parameter),
+      Ada_Lib.Template.Named_Parameter_Class_Access (Time_Parameter));
+
+   --  The contact variables, from the environment. Built once.
+   package Parameter_Vectors is new Ada.Containers.Vectors
+     (Index_Type   => Positive,
+      Element_Type => Ada_Lib.Template.Named_Parameter_Class_Access,
+      "="          => Ada_Lib.Template."=");
+
+   Contacts : Parameter_Vectors.Vector;
+
+   function Contact_Count return Natural is (Natural (Contacts.Length));
+
+   procedure Set_Contacts (Spec : String) is
+      First : Positive := Spec'First;
+
+      procedure Add (Entry_Text : String) is
+         Trimmed : constant String :=
+           Ada.Strings.Fixed.Trim (Entry_Text, Ada.Strings.Both);
+         Equals  : constant Natural := Ada.Strings.Fixed.Index (Trimmed, "=");
+      begin
+         if Trimmed = "" then
+            return;                 --  a trailing or doubled semicolon
+         elsif Equals = 0 then
+            raise Template_Error with
+              "EMAILER_CONTACTS entry """ & Trimmed & """ has no ""=""";
+         end if;
+         declare
+            Name  : constant String := Ada.Strings.Fixed.Trim
+              (Trimmed (Trimmed'First .. Equals - 1), Ada.Strings.Both);
+            Value : constant String := Ada.Strings.Fixed.Trim
+              (Trimmed (Equals + 1 .. Trimmed'Last), Ada.Strings.Both);
+            Item  : constant Template_Parameters.String_Parameter_Access :=
+              New_Parameter (Name);
+         begin
+            if Name = "" then
+               raise Template_Error with
+                 "EMAILER_CONTACTS entry """ & Trimmed & """ has no name";
+            end if;
+            Template_Parameters.Set (Item.all, 1, Value);
+            Contacts.Append
+              (Ada_Lib.Template.Named_Parameter_Class_Access (Item));
+         end;
+      end Add;
+
+   begin
+      Contacts.Clear;
+      for Index in Spec'Range loop
+         if Spec (Index) = ';' then
+            Add (Spec (First .. Index - 1));
+            First := Index + 1;
+         end if;
+      end loop;
+      if First <= Spec'Last then
+         Add (Spec (First .. Spec'Last));
+      end if;
+   end Set_Contacts;
+
    function Default_Template return Template is
-     ((Subject   => To_Unbounded_String ("Reminder: {date}"),
+     ((Subject   => To_Unbounded_String ("Reminder: @_date_@"),
        Body_Text => To_Unbounded_String
-         ("Hello {name}," & LF & LF
-          & "This is a reminder that you are scheduled for {date} ({when})."
-          & LF)));
+         ("Hello @_name_@," & LF & LF
+          & "This is a reminder that you are scheduled for @_date_@"
+          & " (@_when_@)." & LF)));
 
    function Default_Job_Template return Template is
-     ((Subject   => To_Unbounded_String ("Reminder: {job} on {date}"),
+     ((Subject   => To_Unbounded_String ("Reminder: @_job_@ on @_date_@"),
        Body_Text => To_Unbounded_String
-         ("Hello {name}," & LF & LF
-          & "This is a reminder that you are scheduled for {job} on {date}"
-          & " ({when})." & LF & LF & "{description}" & LF)));
+         ("Hello @_name_@," & LF & LF
+          & "This is a reminder that you are scheduled for @_job_@ on"
+          & " @_date_@ (@_when_@)." & LF & LF & "@_description_@" & LF)));
 
    function Default_Event_Template (With_Tab : Boolean) return Template is
      ((Subject   => To_Unbounded_String
-         ("Reminder: {description} on {date} at {time}"),
+         ("Reminder: @_description_@ on @_date_@ at @_time_@"),
        Body_Text => To_Unbounded_String
-         ("Hello {name}," & LF & LF
+         ("Hello @_name_@," & LF & LF
           & "This is a reminder that you are scheduled for "
-          & (if With_Tab then "{tab} at " else "")
-          & "a special event ({when})." & LF & LF
-          & "{description}" & LF & "{date} at {time}" & LF)));
+          & (if With_Tab then "@_tab_@ at " else "")
+          & "a special event (@_when_@)." & LF & LF
+          & "@_description_@" & LF & "@_date_@ at @_time_@" & LF)));
 
    function Default_Event_Text (With_Tab : Boolean) return Template is
      ((Subject   => Null_Unbounded_String,
        Body_Text => To_Unbounded_String
-         ("You are scheduled for " & (if With_Tab then "{tab} at " else "")
-          & "a special event: {description},"
-          & " {short} at {time}. Reply STOP to stop texts.")));
+         ("You are scheduled for " & (if With_Tab then "@_tab_@ at " else "")
+          & "a special event: @_description_@,"
+          & " @_short_@ at @_time_@. Reply STOP to stop texts.")));
 
    --  Read_File is called here, not in a declaration, so that a missing
    --  file reaches the handler below instead of escaping as IO_Failed.
@@ -92,7 +208,8 @@ package body Reminder_Text is
       Short_Date : String := "";
       Job         : String := "";
       Description : String := "";
-      Time        : String := "") return String
+      Time        : String := "";
+      Sheet       : String := "") return String
    is
       Days_Image : constant String :=
         Ada.Strings.Fixed.Trim (Natural'Image (Days_Until), Ada.Strings.Left);
@@ -101,46 +218,46 @@ package body Reminder_Text is
             when 0 => "today",
             when 1 => "tomorrow",
             when others => "in " & Days_Image & " days");
-      Result     : Unbounded_String;
-      I          : Natural := Pattern'First;
 
-      function At_Word (Word : String) return Boolean is
-        (I + Word'Length - 1 <= Pattern'Last
-         and then Pattern (I .. I + Word'Length - 1) = Word);
-
-      procedure Replace (Word, Value : String) is
-      begin
-         Append (Result, Value);
-         I := I + Word'Length;
-      end Replace;
+      Compiled : Ada_Lib.Template.Compile.Template_Type;
    begin
-      while I <= Pattern'Last loop
-         if At_Word ("{name}") then
-            Replace ("{name}", Name);
-         elsif At_Word ("{email}") then
-            Replace ("{email}", Email);
-         elsif At_Word ("{date}") then
-            Replace ("{date}", Date_Text);
-         elsif At_Word ("{when}") then
-            Replace ("{when}", When_Text);
-         elsif At_Word ("{days}") then
-            Replace ("{days}", Days_Image);
-         elsif At_Word ("{tab}") then
-            Replace ("{tab}", Tab);
-         elsif At_Word ("{short}") then
-            Replace ("{short}", Short_Date);
-         elsif At_Word ("{job}") then
-            Replace ("{job}", Job);
-         elsif At_Word ("{description}") then
-            Replace ("{description}", Description);
-         elsif At_Word ("{time}") then
-            Replace ("{time}", Time);
-         else
-            Append (Result, Pattern (I));
-            I := I + 1;
-         end if;
-      end loop;
-      return To_String (Result);
+      Template_Parameters.Set (Name_Parameter.all, 1, Name);
+      Template_Parameters.Set (Email_Parameter.all, 1, Email);
+      Template_Parameters.Set (Date_Parameter.all, 1, Date_Text);
+      Template_Parameters.Set (When_Parameter.all, 1, When_Text);
+      Template_Parameters.Set (Days_Parameter.all, 1, Days_Image);
+      Template_Parameters.Set (Tab_Parameter.all, 1, Tab);
+      Template_Parameters.Set (Sheet_Parameter.all, 1, Sheet);
+      Template_Parameters.Set (Short_Parameter.all, 1, Short_Date);
+      Template_Parameters.Set (Job_Parameter.all, 1, Job);
+      Template_Parameters.Set (Description_Parameter.all, 1, Description);
+      Template_Parameters.Set (Time_Parameter.all, 1, Time);
+
+      declare
+         Contact_List : Template_Parameters.Parameter_Array
+                          (1 .. Natural (Contacts.Length));
+      begin
+         for Index in Contact_List'Range loop
+            Contact_List (Index) := Contacts (Index);
+         end loop;
+         return Ada_Lib.Template.Compile.Compile
+           (Compiled, Pattern, Schedule_Parameters & Contact_List);
+      end;
+   exception
+      --  A name no variable defines, or a template the compiler rejects.
+      --  Reported against the message rather than killing the run.
+      when E : Ada_Lib.Template.No_Parameter
+             | Ada_Lib.Template.Not_Found =>
+         raise Template_Error with
+           "the template names a variable nothing defines: "
+           & Ada.Exceptions.Exception_Message (E);
+      when E : Ada_Lib.Template.Syntax_Error
+             | Ada_Lib.Template.Compile.Syntax_Error
+             | Ada_Lib.Template.Bad_Parameter
+             | Ada_Lib.Template.Failed =>
+         raise Template_Error with
+           "the template could not be expanded: "
+           & Ada.Exceptions.Exception_Message (E);
    end Fill;
 
 end Reminder_Text;

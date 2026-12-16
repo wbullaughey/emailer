@@ -1,7 +1,7 @@
-Subject: No one is scheduled for {tab} on {date}
+Subject: No one is scheduled for @_tab_@ on @_date_@
 
-Hi {name},
+Hi @_name_@,
 
-No one is signed up for {tab} on {date}.
+No one is signed up for @_tab_@ on @_date_@.
 
-Please find someone to cover it, or sign up on the schedule.
+Please find someone to cover it. You can also sign up on the schedule.

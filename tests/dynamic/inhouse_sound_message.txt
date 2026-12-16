@@ -1,10 +1,10 @@
-Subject: Sunday In House Sound operator on {date}
+Subject: Sunday In House Sound operator on @_date_@
 
-{name},
+@_name_@,
 
-You are scheduled on {date}.
+You are scheduled on @_date_@.
 
-Let me know if you unable to do it on {date} please text Chris at 484-678-7757.
+Let me know if you unable to do it on @_date_@ please text Chris at @_Test-2.In House Sound.phone_@.
 
 Thanks, Much
 Chris

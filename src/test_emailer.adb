@@ -181,18 +181,41 @@ begin
       T    : Reminder_Text.Template;
    begin
       Check_Equal
-        (Reminder_Text.Fill ("{name} {email} {date} {when} {days} {x}",
-                             "Ann", "a@b.c", "Monday", 3),
-         "Ann a@b.c Monday in 3 days 3 {x}", "fill");
-      Check_Equal (Reminder_Text.Fill ("{when}", "", "", "", 1), "tomorrow",
+        (Reminder_Text.Fill
+           ("@_name_@ @_email_@ @_date_@ @_when_@ @_days_@ @_tab_@",
+            "Ann", "a@b.c", "Monday", 3, Tab => "Camera"),
+         "Ann a@b.c Monday in 3 days 3 Camera", "fill");
+      Check_Equal (Reminder_Text.Fill ("@_when_@", "", "", "", 1), "tomorrow",
                    "fill tomorrow");
+
+      --  A name nothing defines is an error now, where a curly-brace
+      --  placeholder used to reach the recipient as literal text.
+      declare
+         function Raises_On_Undefined return Boolean is
+         begin
+            declare
+               Ignored : constant String :=
+                 Reminder_Text.Fill ("@_nobody_@", "", "", "", 0);
+               pragma Unreferenced (Ignored);
+            begin
+               return False;      --  it expanded instead of raising
+            end;
+         exception
+            when Reminder_Text.Template_Error => return True;
+            when others => return False;
+         end Raises_On_Undefined;
+      begin
+         Check (Raises_On_Undefined, "undefined variable raises");
+      end;
+
+      --  Loading is unchanged: the subject line is split off, not expanded.
       Ada_Lib.Directory.Write_File
-        (Path, "Subject: Ushering on {date}" & ASCII.LF & ASCII.LF
-               & "Hi {name}" & ASCII.LF);
+        (Path, "Subject: Ushering on @_date_@" & ASCII.LF & ASCII.LF
+               & "Hi @_name_@" & ASCII.LF);
       T := Reminder_Text.Load (Path);
-      Check_Equal (To_String (T.Subject), "Ushering on {date}",
+      Check_Equal (To_String (T.Subject), "Ushering on @_date_@",
                    "template subject");
-      Check_Equal (To_String (T.Body_Text), "Hi {name}" & ASCII.LF,
+      Check_Equal (To_String (T.Body_Text), "Hi @_name_@" & ASCII.LF,
                    "template body");
    end;
 
@@ -458,14 +481,109 @@ begin
    end;
 
    Check_Equal
-     (Reminder_Text.Fill ("{description} at {time}", "", "", "", 0,
+     (Reminder_Text.Fill ("@_description_@ at @_time_@", "", "", "", 0,
                           Description => "Concert", Time => "7:00 PM"),
       "Concert at 7:00 PM", "event placeholders");
 
    Check_Equal
-     (Reminder_Text.Fill ("{job}: {description}", "", "", "", 0,
+     (Reminder_Text.Fill ("@_job_@: @_description_@", "", "", "", 0,
                           Job => "Job 1", Description => "Sweep"),
       "Job 1: Sweep", "job placeholders");
+
+   --  The contact variables. The prefix is the schedule's name from the
+   --  Schedules tab, so it can hold a hyphen, as Test-2 does, as well as a tab
+   --  name holding spaces; and an address whose "@" must not be taken for a
+   --  variable.
+   declare
+      Raised : Boolean;
+   begin
+      Reminder_Text.Set_Contacts
+        ("Test-2.Camera.phone=484-678-7757; "
+         & "Test-2.In House Sound.phone = 419-602-7236;"
+         & "Test-2.Camera.email=someone@example.org;");
+      Check_Equal (Natural'Image (Reminder_Text.Contact_Count), " 3",
+                   "contact count");
+      Check_Equal
+        (Reminder_Text.Fill ("text @_Test-2.Camera.phone_@", "", "", "", 0),
+         "text 484-678-7757", "contact phone");
+      Check_Equal
+        (Reminder_Text.Fill
+           ("text @_Test-2.In House Sound.phone_@", "", "", "", 0),
+         "text 419-602-7236", "contact phone with spaces");
+      Check_Equal
+        (Reminder_Text.Fill ("mail @_Test-2.Camera.email_@", "", "", "", 0),
+         "mail someone@example.org", "contact email");
+      Check_Equal
+        (Reminder_Text.Fill ("write to someone@example.org", "", "", "", 0),
+         "write to someone@example.org", "literal at sign");
+
+      --  What the schedule's own name buys: two schedules whose tabs share a
+      --  name, as Test-2 and Streaming both have a Camera, keep separate
+      --  contacts. One SHEET_NAME for the program could not say this.
+      Reminder_Text.Set_Contacts
+        ("Test-2.Camera.phone=484-678-7757;"
+         & "Streaming.Camera.phone=419-602-7236");
+      Check_Equal
+        (Reminder_Text.Fill ("text @_Test-2.Camera.phone_@", "", "", "", 0),
+         "text 484-678-7757", "same tab, first schedule");
+      Check_Equal
+        (Reminder_Text.Fill ("text @_Streaming.Camera.phone_@", "", "", "", 0),
+         "text 419-602-7236", "same tab, second schedule");
+
+      --  An entry with no "=" is the operator's mistake and must be told.
+      Raised := False;
+      begin
+         Reminder_Text.Set_Contacts ("Test-2.Camera.phone");
+      exception
+         when Reminder_Text.Template_Error => Raised := True;
+      end;
+      Check (Raised, "contacts without =");
+
+      Raised := False;
+      begin
+         Reminder_Text.Set_Contacts ("=484-678-7757");
+      exception
+         when Reminder_Text.Template_Error => Raised := True;
+      end;
+      Check (Raised, "contacts without a name");
+
+      --  A trailing or doubled semicolon is allowed, and an empty setting
+      --  defines nothing.
+      Reminder_Text.Set_Contacts ("a=1;;b=2;");
+      Check_Equal (Natural'Image (Reminder_Text.Contact_Count), " 2",
+                   "contacts skipping empties");
+      Reminder_Text.Set_Contacts ("");
+      Check_Equal (Natural'Image (Reminder_Text.Contact_Count), " 0",
+                   "no contacts");
+   end;
+
+   --  Ada_Lib.Template reserves its operators even in ordinary text, so a
+   --  standalone "or", "and" or "-" in a message is refused. Only whole
+   --  words count: "order" is text. This is a trap when wording a template,
+   --  so it is pinned down here.
+   declare
+      function Refuses (Text : String) return Boolean is
+      begin
+         declare
+            Ignored : constant String :=
+              Reminder_Text.Fill (Text, "", "", "", 0);
+            pragma Unreferenced (Ignored);
+         begin
+            return False;
+         end;
+      exception
+         when Reminder_Text.Template_Error => return True;
+         when others => return False;
+      end Refuses;
+   begin
+      Check (Refuses ("cover it, or sign up"), "bare or refused");
+      Check (Refuses ("sound and camera"), "bare and refused");
+      Check (Refuses ("Wayne - the camera"), "bare dash refused");
+      Check (not Refuses ("place your order on the schedule"),
+             "order is ordinary text");
+      Check (not Refuses ("come to the sound-check"),
+             "hyphen inside a word is ordinary text");
+   end;
 
    Check (Ada.Directories.Exists (Dir), "private directory");
    Ada_Lib.Directory.Delete

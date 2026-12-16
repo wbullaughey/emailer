@@ -108,24 +108,79 @@ Message files are in the `static` subfolder of `FOLDER`.
 
 ## Message text
 
-Without TEMPLATE_FILE the email reads "Reminder: {date}" and says "Hello
-{name}, This is a reminder that you are scheduled for {date} ({when})". To
-use your own text, write a template file:
+Without TEMPLATE_FILE the email reads "Reminder: @_date_@" and says "Hello
+@_name_@, This is a reminder that you are scheduled for @_date_@
+(@_when_@)". To use your own text, write a template file:
 
 ```
-Subject: Usher duty {when}: {date}
+Subject: Usher duty @_when_@: @_date_@
 
-Hi {name},
+Hi @_name_@,
 
-You are ushering on {date}.
+You are ushering on @_date_@.
 ```
 
-Placeholders: `{name}`, `{email}`, `{date}` (Sunday, September 20, 2026),
-`{when}` (today / tomorrow / in 3 days), `{days}`, `{tab}` (the tab name,
-so one template can serve several tabs).
-In a Static schedule there are also `{job}` and `{description}`. Notices that
-nobody is scheduled for a special event can also use `{description}` and
-`{time}`.
+Templates are expanded by `Ada_Lib.Template.Compile`, so they may also use
+its commands -- `@@IF@@` ... `@@ELSE@@` ... `@@END_IF@@`, `@@TABLE@@`,
+`@@EVAL@@`.
+
+Variables: `@_name_@`, `@_email_@`, `@_date_@` (Sunday, September 20, 2026),
+`@_when_@` (today / tomorrow / in 3 days), `@_days_@`, `@_tab_@` (the tab
+name, so one template can serve several tabs), `@_sheet_@` (the schedule's
+name from the Schedules tab).
+In a Static schedule there are also `@_job_@` and `@_description_@`. Notices
+that nobody is scheduled for a special event can also use `@_description_@`
+and `@_time_@`.
+
+A variable a template names but nothing defines is an error, reported against
+that message and included in the daily failure report. It does not reach the
+recipient as literal text, which is what the curly-brace placeholders this
+replaced used to do.
+
+### Who to contact
+
+Templates do not hold phone numbers or email addresses. Set
+`EMAILER_CONTACTS` to who is responsible for each schedule, as
+`<name>=<value>` pairs separated by semicolons:
+
+```
+EMAILER_CONTACTS="Scheduler.Camera.phone=484-678-7757;\
+Scheduler.In House Sound.phone=419-602-7236;\
+Scheduler.Camera.email=someone@example.org"
+```
+
+Each pair becomes a variable, named `<sheet>.<tab>.phone` or
+`<sheet>.<tab>.email`, where `<sheet>` is the schedule's name, from the Name
+column of the Scheduler's Schedules tab, and `<tab>` the Google tab. A template
+then says
+
+```
+Can't make it? Text @_Test-2.Camera.phone_@.
+```
+
+Because the prefix is the schedule's own name, two schedules can each have a
+tab called `Camera` and still name different people for it. A schedule whose
+Name cell is blank falls back to the `SHEET_NAME` option.
+
+so the number lives in one place for every template that needs it, and in
+the environment rather than in the spreadsheet, which the people being
+scheduled can see. Spaces may surround a name or a value, and a name may
+hold spaces, as the tab "In House Sound" does.
+
+### Words a template may not use
+
+`Ada_Lib.Template` treats these as operators and rejects any one of them
+standing alone as a word in ordinary text, even outside an `@@IF@@`:
+
+```
+END_TABLE ELSE ELSIF IF END_IF EVAL TABLE + - and = > >= < <= /= <> not or
+```
+
+So "find someone to cover it, or sign up" is refused, while "order" and
+"sound-check" are fine -- only a whole word counts. Write "You can also sign
+up" instead. A template that breaks this rule is refused when it is
+expanded, not when it is written, so check a reworded template with a
+`--dry-run`.
 
 ## Form answers
 
@@ -166,6 +221,8 @@ option with several values has one in each of columns B, C and D:
 | `UNASSIGNED_TEXT` (Options tab) | shorter template for the same notice sent as a text. Without it, texts use the body of `UNASSIGNED_EMAIL`, which must also be given |
 | `--status-tab=NAME` | tab holding one row per schedule tab: its name in column A, the date and time the program last checked it in column B, updated on every check, and in column C a note with the build that is running (rewritten after each rebuild). The Apps Script that rolls the dates reads column B |
 | `UNASSIGNED_EARLY_DAYS` (Options tab) | how many days ahead the early warning goes out (default 10) |
+| `SUPERVISOR-1`, `SUPERVISOR-2`, … (Options tab) | one row per watched tab, numbered to match the `TAB-N` rows: who is told that nobody is scheduled for that tab's next date, with their name in column B and their email address in column C. The name is what the sent log records. A tab with no row of its own tells `ALERT_EMAIL` instead, as before. In a Static schedule everyone on the tab is still told as well, so anyone can take the job. The number must not exceed the tabs actually watched |
+| `SUPERVISOR` (Options tab) | no longer used, and **not** a synonym for `SUPERVISOR-1` — use the numbered rows. Still accepted, so an Options tab that names it starts the program, with a line in the log saying it does nothing; it can be deleted |
 | `UNASSIGNED_EARLY_TEXT` (Options tab) | shorter template for the early warning sent as a text. Without it, texts use the body of `UNASSIGNED_EARLY_EMAIL`, which must also be given |
 | `UNASSIGNED_EARLY_EMAIL` (Options tab) | email template for an earlier warning about the same empty date, `UNASSIGNED_EARLY_DAYS` ahead, sent to **everyone** on the tab so anyone can take it. It only goes out while the date is further off than DAYS_BEFORE, so it never lands on the same day as the `UNASSIGNED_EMAIL` notice |
 | `--phone-column=COL` | column of phone numbers (default C) |
@@ -186,6 +243,8 @@ option with several values has one in each of columns B, C and D:
 | `--interval=MIN` | minutes between checks (default 10) |
 | `--fast=SECONDS` | seconds between checks, instead of `--interval`; handy for testing. Giving both `--fast` and `--interval` is an error |
 | `--log=FILE` | where sent reminders are recorded |
+| `SYSTEM_EMAIL` (Scheduler Options tab) | one address for notes about the program rather than about any one schedule: that it started, naming the host and the schedules watched; the still-running note every `HEARTBEAT` days; the daily failure report; and the notice that it stopped after an error. Each is sent once for the program, not once per schedule. Since `HEARTBEAT` is a per-schedule row, the still-running note repeats on the shortest period any schedule asks for. With this set, `ALERT_EMAIL` is used only for the failure text fallback; each schedule still tells its own `ALERT_EMAIL` that the program started, if `NOTIFY_START` says so |
+| `SHEET_NAME` (Scheduler Options tab) | what the templates call a schedule whose Name cell on the Schedules tab is blank: the `<sheet>` of its `@_<sheet>.<tab>.phone_@` and `@_<sheet>.<tab>.email_@` variables, and its `@_sheet_@` (default `Scheduler`). A schedule with a name uses that instead, so this is only a fallback |
 
 ## One-time setup
 
@@ -299,7 +358,7 @@ gitignored, so build with `./build.sh` rather than `alr build` alone.
 
 | file | |
 |---|---|
-| `ada_lib/` | submodule; its `Ada_Lib.Sheet` package does all reading and writing of Google Sheets. `ada_lib_sheet.gpr` compiles just the units it needs |
+| `ada_lib/` | submodule; its `Ada_Lib.Sheet` package does all reading and writing of Google Sheets, and `Ada_Lib.Template.Compile` expands the message templates. `ada_lib_sheet.gpr` compiles just the units it needs |
 | `sheet_columns` | columns given as letters or numbers in the Options tabs |
 | `gmail_smtp` | sends mail through smtp.gmail.com |
 | `json_lite`, `base64_codec`, `external_tools` | JSON, base64, running curl |

@@ -1,11 +1,13 @@
---  The units of the ada_lib submodule that Ada_Lib.Sheet needs.
+--  The units of the ada_lib submodule that the emailer needs: Ada_Lib.Sheet
+--  and Ada_Lib.Template.
 --
 --  ada_lib's own project files are not used: they need the alr_environment
 --  crate, which they expect two directories up, where the emailer is. Only
 --  units the emailer uses are compiled, and nothing is written in ada_lib.
 project Ada_Lib_Sheet is
 
-   for Source_Dirs use ("ada_lib/ada_lib_base/src",
+   for Source_Dirs use ("ada_lib/src",
+                        "ada_lib/ada_lib_base/src",
                         "ada_lib/ada_lib_base/src/macosx",
                         "ada_lib/ada_lib_options/src");
    for Object_Dir use "obj/ada_lib";

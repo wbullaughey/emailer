@@ -1,10 +1,10 @@
-Subject: Sunday Streaming Camera operator on {date}
+Subject: Sunday Streaming Camera operator on @_date_@
 
-Hi {name},
+Hi @_name_@,
 
-You are scheduled to operate the camera on {date}.
+You are scheduled to operate the camera on @_date_@.
 
-If you will be unable to do the camera on {date} please text wayne at 484-678-7757.
+If you will be unable to do the camera on @_date_@ please text wayne at @_Test-2.Camera.phone_@.
 
 Thanks, Much
 Wayne

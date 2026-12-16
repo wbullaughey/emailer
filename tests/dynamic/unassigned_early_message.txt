@@ -1,8 +1,8 @@
-Subject: {tab} still needs someone for {date}
+Subject: @_tab_@ still needs someone for @_date_@
 
-Hi {name},
+Hi @_name_@,
 
-No one has signed up yet for {tab} on {date}.
+No one has signed up yet for @_tab_@ on @_date_@.
 
 Please sign up on the schedule.
 

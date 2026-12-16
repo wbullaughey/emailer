@@ -131,6 +131,14 @@ procedure Emailer is
            & " texts (default: the UNASSIGNED_EARLY_EMAIL body)");
       Say ("  UNASSIGNED_EARLY_DAYS   how many days ahead it is sent"
            & " (default 10)");
+      Say ("  SUPERVISOR-1, SUPERVISOR-2, ...  who is told that nobody is"
+           & " scheduled for that tab, numbered to match the TAB-N rows:"
+           & " their name in column B and their email address in column C."
+           & " Without one for a tab, ALERT_EMAIL is told, as before. In a"
+           & " Static schedule everyone on the tab is still told as well");
+      Say ("  SUPERVISOR         no longer used, and not the same as"
+           & " SUPERVISOR-1: use the numbered rows. Still accepted so an"
+           & " Options tab that names it works, and can be deleted");
       Say ("");
       Say ("The Options tab of the Scheduler sheet, for the whole program:");
       Say ("  TWILIO_SID         Twilio account, with TWILIO_AUTH_TOKEN set");
@@ -145,6 +153,27 @@ procedure Emailer is
            & " (default ~/.emailer/sent.log)");
       Say ("  FROM               return address for --tell, instead of"
            & " RETURN_ADDRESS");
+      Say ("  SYSTEM_EMAIL       one address for notes about the program"
+           & " rather than any one schedule: that it started, naming the"
+           & " host and the schedules watched; the still-running note every"
+           & " HEARTBEAT days; the daily failure report; and the notice that"
+           & " it stopped. Each is sent once for the program, not once per"
+           & " schedule. Each schedule still tells its own ALERT_EMAIL"
+           & " that the program started, if NOTIFY_START says so");
+      Say ("  SHEET_NAME         what the templates call a schedule whose"
+           & " Name cell on the Schedules tab is blank, the <sheet> of its"
+           & " @_<sheet>.<tab>.phone_@ variables (default Scheduler). A"
+           & " schedule with a name uses that instead");
+      Say ("");
+      Say ("Set EMAILER_CONTACTS to who is responsible for each schedule,"
+           & " as <name>=<value> pairs separated by semicolons, for example");
+      Say ("  EMAILER_CONTACTS="
+           & """Scheduler.Camera.phone=484-678-7757;"
+           & "Scheduler.Camera.email=someone@example.org""");
+      Say ("Each becomes a template variable, so @_Scheduler.Camera.phone_@"
+           & " expands to the number and no template holds it. A variable a"
+           & " template names but this does not define is an error, not"
+           & " literal text in the message.");
       Say ("");
       Say ("options on the command line control how this run behaves:");
       Say ("  --dry-run          show each person's next email as it will be"
@@ -206,9 +235,33 @@ procedure Emailer is
    end record;
 
    type Tab_Setting is record
-      Name     : Unbounded_String;
-      Template : Message_Set;
+      Name       : Unbounded_String;
+      Template   : Message_Set;
+      --  The SUPERVISOR_N row for this tab: who is told that nobody is
+      --  scheduled for it, their name and their address. An empty address
+      --  falls back to the alert address, which is where these notices go
+      --  when no supervisor is named.
+      Supervisor      : Unbounded_String;
+      Supervisor_Name : Unbounded_String;
    end record;
+
+   --  The SHEET_NAME row of the Scheduler sheet: what the templates call this
+   --  spreadsheet when a schedule has no name of its own. Only a fallback now
+   --  that the Schedules tab's Name column gives the prefix.
+   Sheet_Name     : Unbounded_String := To_Unbounded_String ("Scheduler");
+
+   --  The Name cell of this schedule's row on the Schedules tab, which the
+   --  templates use as the <sheet> of their @_<sheet>.<tab>.phone_@ and
+   --  @_<sheet>.<tab>.email_@ variables, and as their @_sheet_@. Empty when
+   --  the cell is blank, which is why it is kept apart from the Schedule's
+   --  Name: that falls back to "Schedules row N" so the log always names the
+   --  row, and no contact variable could be written to match such a prefix.
+   Schedule_Name  : Unbounded_String;
+
+   --  What the templates call the schedule being sent for.
+   function Template_Prefix return String is
+     (if Schedule_Name /= Null_Unbounded_String then To_String (Schedule_Name)
+      else To_String (Sheet_Name));
 
    --  The FOLDER row of the Scheduler sheet: where the message files are.
    Folder         : Unbounded_String;
@@ -255,11 +308,23 @@ procedure Emailer is
       Text_File  : Unbounded_String;
    end record;
 
+   --  A SUPERVISOR_N row: who hears that nobody is scheduled for tab N.
+   --  Column B names the person and column C gives their address, so the
+   --  sheet stays readable and the sent log can say who was told.
+   type Supervisor_Spec is record
+      Number  : Positive;   --  the N of its SUPERVISOR_N row
+      Name    : Unbounded_String;
+      Address : Unbounded_String;
+   end record;
+
    package Spec_Vectors is new Ada.Containers.Vectors (Positive, Tab_Spec);
+   package Supervisor_Vectors is new Ada.Containers.Vectors
+     (Positive, Supervisor_Spec);
    package Tab_Vectors is new Ada.Containers.Vectors (Positive, Tab_Setting);
 
    Number_Tabs : Natural := 0;          --  NUMBER_TABS; 0 when not given
    Tab_Specs : Spec_Vectors.Vector;   --  from the TAB_N rows of the sheet
+   Supervisor_Specs : Supervisor_Vectors.Vector;   --  the SUPERVISOR_N rows
    Tabs      : Tab_Vectors.Vector;
 
    --  Message sent to the alert recipients -- or the first person on the tab
@@ -283,6 +348,49 @@ procedure Emailer is
    --  names a phone number. Either, both or neither may be set.
    Alert_Address : Unbounded_String;
    Alert_Phone   : Unbounded_String;
+
+   --  The SYSTEM_EMAIL row of the Scheduler sheet's Options tab: one
+   --  address for a note about the program itself rather than about any one
+   --  schedule. It is program-wide, so it is deliberately not part of the
+   --  per-schedule settings that Save and Load carry.
+   System_Address : Unbounded_String;
+
+   --  Still owed. At boot the network is often not up yet, so the note is
+   --  tried again each cycle until it gets through.
+   System_Notice_Owed : Boolean := True;
+
+   --  Where a failure is reported: sends that fail, tabs that cannot be
+   --  read, status-tab writes that fail, and the notice that the program
+   --  stopped. SYSTEM_EMAIL takes them when the Scheduler sheet names one,
+   --  since a failure is the program's business rather than one schedule's;
+   --  without it they go to the schedule's own alert address, as before.
+   function Failure_Address return Unbounded_String is
+     (if System_Address /= Null_Unbounded_String then System_Address
+      else Alert_Address);
+
+   --  Where a schedule's own note that the program started goes: its
+   --  ALERT_EMAIL, or SYSTEM_EMAIL when the schedule leaves that out. The
+   --  order is deliberately the reverse of Failure_Address: a start note
+   --  belongs to the schedule, so its own address wins, while a failure
+   --  belongs to the program, so SYSTEM_EMAIL wins.
+   function Start_Notice_Address return Unbounded_String is
+     (if Alert_Address /= Null_Unbounded_String then Alert_Address
+      else System_Address);
+
+   --  The Supervisor of the tab being checked, from its SUPERVISOR_N row.
+   --  Set by the loop that opens each tab, as Log_Prefix is, and read only
+   --  while that tab is being checked.
+   Tab_Supervisor      : Unbounded_String;
+   Tab_Supervisor_Name : Unbounded_String;
+
+   --  Where a notice that nobody is scheduled goes: the tab's own supervisor
+   --  when its SUPERVISOR_N row names one, otherwise the schedule's alert
+   --  address, which is where these notices went before. Kept as a name of
+   --  its own because the fallbacks differ -- a Dynamic schedule with
+   --  neither tells the first person on the tab instead.
+   function Unassigned_Address return Unbounded_String is
+     (if Tab_Supervisor /= Null_Unbounded_String then Tab_Supervisor
+      else Alert_Address);
 
    --  How often to say it is still running, in days. 0 means never.
    Heartbeat_Days : Natural := 0;
@@ -386,7 +494,8 @@ procedure Emailer is
    function Is_Global_Option (Name : String) return Boolean is
      (Name = "INTERVAL" or else Name = "FAST" or else Name = "LOG"
       or else Name = "FROM" or else Name = "TWILIO_SID"
-      or else Name = "TWILIO_FROM" or else Name = "FOLDER");
+      or else Name = "TWILIO_FROM" or else Name = "FOLDER"
+      or else Name = "SHEET_NAME" or else Name = "SYSTEM_EMAIL");
 
    --  The values of one option row, from columns B, C and D. Most options
    --  have only the first. Those not given are empty.
@@ -397,6 +506,13 @@ procedure Emailer is
      (Name'Length in 5 .. 8
       and then Name (Name'First .. Name'First + 3) = "TAB_"
       and then (for all C of Name (Name'First + 4 .. Name'Last) =>
+                  C in '0' .. '9'));
+
+   --  SUPERVISOR_1, SUPERVISOR_2 and so on, one per watched tab.
+   function Is_Supervisor_Option (Name : String) return Boolean is
+     (Name'Length in 12 .. 15
+      and then Name (Name'First .. Name'First + 10) = "SUPERVISOR_"
+      and then (for all C of Name (Name'First + 11 .. Name'Last) =>
                   C in '0' .. '9'));
 
    --  Apply one option row from an Options tab: column A names the option
@@ -460,6 +576,32 @@ procedure Emailer is
          raise Usage_Error with
            "TAB rows are now numbered: use TAB-1, TAB-2 and so on, with"
            & " NUMBER-TABS saying how many";
+      elsif Is_Supervisor_Option (Name) then
+         declare
+            Number : constant Natural :=
+              Natural'Value (Name (Name'First + 11 .. Name'Last));
+            Address : constant String := Trim (To_String (Values (2)));
+         begin
+            if Number = 0 then
+               raise Usage_Error with "tabs are numbered from SUPERVISOR-1";
+            elsif (for some Spec of Supervisor_Specs =>
+                     Spec.Number = Number)
+            then
+               raise Usage_Error with Name & " is given more than once";
+            elsif Address = "" then
+               raise Usage_Error with
+                 Name & " needs the person's name in column B and their"
+                 & " email address in column C; column C is empty";
+            elsif not Looks_Like_Address (Address) then
+               raise Usage_Error with
+                 Name & " needs an email address in column C, not """
+                 & Address & """";
+            end if;
+            Supervisor_Specs.Append
+              (Supervisor_Spec'(Number  => Number,
+                                Name    => To_Unbounded_String (Value),
+                                Address => To_Unbounded_String (Address)));
+         end;
       elsif Is_Tab_Option (Name) then
          declare
             Number : constant Natural :=
@@ -506,6 +648,17 @@ procedure Emailer is
             end if;
             Alert_Phone := To_Unbounded_String (Number);
          end;
+      elsif Name = "SUPERVISOR" then
+         --  No longer used: ALERT_EMAIL is told when nobody is scheduled.
+         --  The row is still accepted, because an unknown option stops the
+         --  program and these tabs already name it, but it is reported so
+         --  it is not silently doing nothing.
+         if not Looks_Like_Address (Value) then
+            raise Usage_Error with
+              "SUPERVISOR needs an email address, not """ & Value & """";
+         end if;
+         Log ("SUPERVISOR is no longer used; ALERT_EMAIL is told when"
+              & " nobody is scheduled. The row can be deleted.");
       elsif Name = "STATUS_TAB" then
          Status_Tab := To_Unbounded_String (Value);
       elsif Name = "UNASSIGNED" then
@@ -581,6 +734,14 @@ procedure Emailer is
          Folder := To_Unbounded_String (Expand_Home (Value));
       elsif Name = "FROM" then
          From_Option := To_Unbounded_String (Value);
+      elsif Name = "SHEET_NAME" then
+         Sheet_Name := To_Unbounded_String (Value);
+      elsif Name = "SYSTEM_EMAIL" then
+         if not Looks_Like_Address (Value) then
+            raise Usage_Error with
+              "SYSTEM_EMAIL needs an email address, not """ & Value & """";
+         end if;
+         System_Address := To_Unbounded_String (Value);
       else
          raise Usage_Error with "unknown option in the Options tab: " & Name;
       end if;
@@ -692,9 +853,12 @@ procedure Emailer is
       if Mode = Static and then Number_Tabs = 0 and then Tab_Specs.Is_Empty
       then
          --  No tabs named: watch the one called Schedule.
-         Tabs.Append (Tab_Setting'(Name     =>
+         Tabs.Append (Tab_Setting'(Name       =>
                                      To_Unbounded_String ("Schedule"),
-                                   Template => Template));
+                                   Template   => Template,
+                                   Supervisor => Null_Unbounded_String,
+                                   Supervisor_Name =>
+                                     Null_Unbounded_String));
       elsif Number_Tabs = 0 then
          raise Usage_Error with
            "the Options tab needs a NUMBER-TABS row saying how many tabs to"
@@ -718,12 +882,14 @@ procedure Emailer is
                   Found := True;
                   Tabs.Append
                     (Tab_Setting'
-                       (Name     => Spec.Name,
-                        Template =>
+                       (Name       => Spec.Name,
+                        Template   =>
                           (if Spec.Email_File = Null_Unbounded_String
                            then Template
                            else Messages_From (To_String (Spec.Email_File),
-                                               To_String (Spec.Text_File)))));
+                                               To_String (Spec.Text_File))),
+                        Supervisor => Null_Unbounded_String,
+                        Supervisor_Name => Null_Unbounded_String));
                end if;
             end loop;
             if not Found then
@@ -733,6 +899,17 @@ procedure Emailer is
                  & " row with a value";
             end if;
          end;
+      end loop;
+
+      for Spec of Supervisor_Specs loop
+         if Spec.Number > Natural (Tabs.Length) then
+            raise Usage_Error with
+              "there is a SUPERVISOR-" & Trim (Spec.Number'Image)
+              & " row but only" & Natural'Image (Natural (Tabs.Length))
+              & " tabs are watched";
+         end if;
+         Tabs (Spec.Number).Supervisor := Spec.Address;
+         Tabs (Spec.Number).Supervisor_Name := Spec.Name;
       end loop;
 
       if Unassigned.Has_Text and then not Has_Unassigned then
@@ -875,6 +1052,10 @@ procedure Emailer is
    is
       Name : constant String :=
         (if Who.Name /= Null_Unbounded_String then To_String (Who.Name)
+         elsif Tab_Supervisor /= Null_Unbounded_String
+           and then Who.Address = Tab_Supervisor
+         then (if Tab_Supervisor_Name /= Null_Unbounded_String
+               then To_String (Tab_Supervisor_Name) else "supervisor")
          elsif Who.Address = Alert_Address then "alert recipient"
          else To_String (Who.Address));
    begin
@@ -912,10 +1093,10 @@ procedure Emailer is
       To_Name   : constant String := (if Name = "" then Address else Name);
       Subject   : constant String := Reminder_Text.Fill
         (To_String (Pattern.Subject), To_Name, Address, Date_Text, Days, Tab,
-         Short, Job, Description, Time);
+         Short, Job, Description, Time, Template_Prefix);
       Body_Text : constant String := Reminder_Text.Fill
         (To_String (Pattern.Body_Text), To_Name, Address, Date_Text, Days, Tab,
-         Short, Job, Description, Time);
+         Short, Job, Description, Time, Template_Prefix);
 
       --  Print the message for a dry run, indented under its log line.
       procedure Show_Body is
@@ -1028,7 +1209,7 @@ procedure Emailer is
       Email_Key  : constant String := Id & "|alert|" & Today;
       Text_Key   : constant String := Id & "|alert-text|" & Today;
       Have_Alert : constant Boolean :=
-        Alert_Address /= Null_Unbounded_String
+        Failure_Address /= Null_Unbounded_String
         or else Alert_Phone /= Null_Unbounded_String;
       Lines      : Unbounded_String;
       Count      : constant Natural := Natural (Problems.Length);
@@ -1082,8 +1263,8 @@ procedure Emailer is
          if Have_Alert then
             --  Email and text each carry their own day key, so a failure on
             --  one channel retries next cycle without re-sending the other.
-            if Alert_Address /= Null_Unbounded_String then
-               Email_Report ("", To_String (Alert_Address), Email_Key);
+            if Failure_Address /= Null_Unbounded_String then
+               Email_Report ("", To_String (Failure_Address), Email_Key);
             end if;
             if Alert_Phone /= Null_Unbounded_String
               and then not Sent.Contains (Text_Key)
@@ -1187,13 +1368,13 @@ procedure Emailer is
         & ASCII.LF;
    end Status_Body;
 
-   procedure Send_Note (Subject, Extra : String) is
+   procedure Send_Note (Subject, Extra, To_Address : String) is
    begin
       Gmail_Smtp.Send
         (From_Address => To_String (Return_Address),
          App_Password => To_String (App_Password),
          To_Name      => "",
-         To_Address   => To_String (Alert_Address),
+         To_Address   => To_Address,
          Subject      => Subject,
          Body_Text    => Status_Body & Extra);
    end Send_Note;
@@ -1205,7 +1386,7 @@ procedure Emailer is
    --  silently skipped.
    procedure Send_Crash_Notice (Reason : String) is
    begin
-      if Alert_Address = Null_Unbounded_String
+      if Failure_Address = Null_Unbounded_String
         or else App_Password = Null_Unbounded_String
         or else Dry_Run
       then
@@ -1215,7 +1396,7 @@ procedure Emailer is
         (From_Address => To_String (Return_Address),
          App_Password => To_String (App_Password),
          To_Name      => "",
-         To_Address   => To_String (Alert_Address),
+         To_Address   => To_String (Failure_Address),
          Subject      => "emailer stopped after an error",
          Body_Text    =>
            "The schedule emailer stopped because of an error:" & ASCII.LF
@@ -1223,7 +1404,7 @@ procedure Emailer is
            & "It is no longer running and will send no reminders until it"
            & " is restarted." & ASCII.LF
            & "The full log is ~/.emailer/emailer.out on the Mac." & ASCII.LF);
-      Log ("sent a crash notice to " & To_String (Alert_Address));
+      Log ("sent a crash notice to " & To_String (Failure_Address));
    exception
       when E : others =>
          Log ("could not send the crash notice: " & Exception_Message (E));
@@ -1238,7 +1419,7 @@ procedure Emailer is
    begin
       if not Start_Notice_Owed
         or else not Notify_Start
-        or else Alert_Address = Null_Unbounded_String
+        or else Start_Notice_Address = Null_Unbounded_String
         or else Dry_Run
       then
          return;
@@ -1246,9 +1427,11 @@ procedure Emailer is
       Send_Note ("emailer started on " & Host_Name,
                  "It started on " & Host_Name & "." & ASCII.LF
                  & "This note goes out every time the program starts, which"
-                 & " includes after a reboot or a power cut." & ASCII.LF);
+                 & " includes after a reboot or a power cut." & ASCII.LF,
+                 To_Address => To_String (Start_Notice_Address));
       Start_Notice_Owed := False;
-      Log ("sent the startup note to " & To_String (Alert_Address));
+      Log ("sent the startup note to "
+           & To_String (Start_Notice_Address));
    exception
       when E : others =>
          Log ("could not send the startup note yet, will try again: "
@@ -1270,12 +1453,16 @@ procedure Emailer is
         or else Alert_Address = Null_Unbounded_String
         or else Dry_Run
         or else Sent.Contains (Key)
+        --  SYSTEM_EMAIL takes the still-running note instead, once for the
+        --  whole program rather than once per schedule.
+        or else System_Address /= Null_Unbounded_String
       then
          return;
       end if;
       Send_Note ("emailer is running",
                  "This note repeats every" & Natural'Image (Heartbeat_Days)
-                 & " days." & ASCII.LF);
+                 & " days." & ASCII.LF,
+                 To_Address => To_String (Alert_Address));
       Sent.Add (Key, "alert recipient", "still-running note, by email");
       Log ("sent the still-running note to " & To_String (Alert_Address));
    exception
@@ -1958,8 +2145,10 @@ procedure Emailer is
                else "the special event " & Description & ", " & Time_Text
                  & ",");
             Note  : constant String := ", nobody signed up";
+            --  Who is told when nobody signed up: the alert address.
+            To_Address : constant Unbounded_String := Unassigned_Address;
             Alert : constant Person :=
-              (Address => Alert_Address, Phone => Alert_Phone,
+              (Address => To_Address, Phone => Alert_Phone,
                Consented => True, Row => 1, others => <>);
          begin
             if Mode = Dynamic and then Has_Early then
@@ -1975,10 +2164,16 @@ procedure Emailer is
                   Tell (P, Unassigned, Label, Days_Before, -1,
                         "event-unassigned", Note);
                end loop;
-            elsif Alert_Address /= Null_Unbounded_String
+               --  As for a static job: the alert address hears as well.
+               if To_Address /= Null_Unbounded_String then
+                  Send (Alert, By_Email, Unassigned, Label, Days_Before, -1,
+                        "event-alert", Note);
+                  Sent.Write_Held;
+               end if;
+            elsif To_Address /= Null_Unbounded_String
               or else Alert_Phone /= Null_Unbounded_String
             then
-               if Alert_Address /= Null_Unbounded_String then
+               if To_Address /= Null_Unbounded_String then
                   Send (Alert, By_Email, Unassigned, Label, Days_Before, -1,
                         "event-unassigned", Note);
                end if;
@@ -2444,8 +2639,11 @@ procedure Emailer is
                end if;
                if Has_Unassigned then
                   declare
+                     --  Who is told when nobody signed up.
+                     To_Address : constant Unbounded_String :=
+                       Unassigned_Address;
                      Have_Alert : constant Boolean :=
-                       Alert_Address /= Null_Unbounded_String
+                       To_Address /= Null_Unbounded_String
                        or else Alert_Phone /= Null_Unbounded_String;
                      Send_Day : constant Schedule_Dates.Day_Number :=
                        (if Dry_Run
@@ -2462,7 +2660,7 @@ procedure Emailer is
                        & ", nobody signed up";
                      Who  : constant Person :=
                        (Name      => Null_Unbounded_String,
-                        Address   => Alert_Address,
+                        Address   => To_Address,
                         Phone     => Alert_Phone,
                         Prefers   => Null_Unbounded_String,
                         Consented => True,
@@ -2470,7 +2668,7 @@ procedure Emailer is
                         Date      => Next_Date,
                         Has_Date  => True);
                      Need_Email : constant Boolean :=
-                       Alert_Address /= Null_Unbounded_String
+                       To_Address /= Null_Unbounded_String
                        and then not Sent.Contains (Base);
                      Need_Text  : constant Boolean :=
                        Alert_Phone /= Null_Unbounded_String
@@ -2501,10 +2699,10 @@ procedure Emailer is
                               when E : Gmail_Smtp.Send_Error =>
                                  Failed := Failed + 1;
                                  Log (Tab & ": could not alert "
-                                      & To_String (Alert_Address) & ": "
+                                      & To_String (To_Address) & ": "
                                       & Exception_Message (E));
                                  Note_Problem (Tab & ": could not alert "
-                                      & To_String (Alert_Address) & ": "
+                                      & To_String (To_Address) & ": "
                                       & Exception_Message (E));
                            end;
                         end if;
@@ -2719,6 +2917,32 @@ procedure Emailer is
                         Key   => Person_Key (P) & Key_End & "|unassigned",
                         Note  => ", nobody signed up");
             end loop;
+
+            --  Everyone on the tab has been told, so anyone can take it.
+            --  The tab's supervisor, or the alert address when it names none,
+            --  hears too -- unless that address is on the tab and so has had
+            --  it already.
+            if Unassigned_Address /= Null_Unbounded_String
+              and then (for all P of People =>
+                          Ada.Characters.Handling.To_Lower
+                            (Trim (To_String (P.Address)))
+                          /= Ada.Characters.Handling.To_Lower
+                               (Trim (To_String (Unassigned_Address))))
+            then
+               declare
+                  Boss : constant Person :=
+                    (Address   => Unassigned_Address,
+                     Consented => True,
+                     Row       => 1,
+                     others    => <>);
+               begin
+                  Deliver (Boss, Unassigned, Job, Description, Date,
+                           Ahead => Days_Before,
+                           Key   => Person_Key (Boss) & Key_End
+                                    & "|unassigned",
+                           Note  => ", nobody signed up");
+               end;
+            end if;
          end if;
       end Report_Empty;
 
@@ -2843,6 +3067,7 @@ procedure Emailer is
    --  Load copies a schedule into them and Save copies them back.
    type Schedule is record
       Name            : Unbounded_String;
+      Template_Name   : Unbounded_String;
       Mode            : Schedule_Mode := Dynamic;
       Url             : Unbounded_String;
       Name_Column     : Ada_Lib.Sheet.Column_Type;
@@ -2854,6 +3079,7 @@ procedure Emailer is
       Template        : Message_Set;
       Number_Tabs     : Natural;
       Tab_Specs       : Spec_Vectors.Vector;
+      Supervisor_Specs : Supervisor_Vectors.Vector;
       Tabs            : Tab_Vectors.Vector;
       Unassigned      : Message_Set;
       Has_Unassigned  : Boolean;
@@ -2890,6 +3116,7 @@ procedure Emailer is
 
    procedure Save (Target : out Schedule) is
    begin
+      Target.Template_Name := Schedule_Name;
       Target.Url := Url;
       Target.Name_Column := Name_Column;
       Target.Email_Column := Email_Column;
@@ -2900,6 +3127,7 @@ procedure Emailer is
       Target.Template := Template;
       Target.Number_Tabs := Number_Tabs;
       Target.Tab_Specs := Tab_Specs;
+      Target.Supervisor_Specs := Supervisor_Specs;
       Target.Tabs := Tabs;
       Target.Unassigned := Unassigned;
       Target.Has_Unassigned := Has_Unassigned;
@@ -2932,6 +3160,7 @@ procedure Emailer is
    procedure Load (Source : Schedule) is
    begin
       Log_Prefix := Source.Name;
+      Schedule_Name := Source.Template_Name;
       Url := Source.Url;
       Name_Column := Source.Name_Column;
       Email_Column := Source.Email_Column;
@@ -2942,6 +3171,7 @@ procedure Emailer is
       Template := Source.Template;
       Number_Tabs := Source.Number_Tabs;
       Tab_Specs := Source.Tab_Specs;
+      Supervisor_Specs := Source.Supervisor_Specs;
       Tabs := Source.Tabs;
       Unassigned := Source.Unassigned;
       Has_Unassigned := Source.Has_Unassigned;
@@ -2970,6 +3200,152 @@ procedure Emailer is
       Answers_Ready := Source.Answers_Ready;
       Tabs_Read := Source.Tabs_Read;
    end Load;
+
+   --  Sent once per run, to SYSTEM_EMAIL. That the program started is a fact
+   --  about the program and not about any one schedule, so it goes to one
+   --  address and names the host and every schedule, in place of the note
+   --  each schedule used to send to its own alert address. It is tried again
+   --  each cycle until it gets through, because at boot the network is often
+   --  not up yet, and a reboot nobody saw must not go unreported.
+   procedure Send_System_Start_Notice is
+      --  This note belongs to no single schedule, so it is sent from the
+      --  Scheduler's FROM when it has one, and otherwise from the first
+      --  schedule's return address.
+      Sender : constant String :=
+        (if From_Option /= Null_Unbounded_String then To_String (From_Option)
+         elsif not Schedules.Is_Empty
+         then To_String (Schedules.First_Element.Return_Address)
+         else "");
+
+      Watched : Unbounded_String;
+   begin
+      if not System_Notice_Owed
+        or else System_Address = Null_Unbounded_String
+        or else Sender = ""
+        or else App_Password = Null_Unbounded_String
+        or else Dry_Run
+      then
+         return;
+      end if;
+
+      for Each of Schedules loop
+         Append (Watched, "  " & To_String (Each.Name)
+                 & " (" & Each.Mode'Image & ")" & ASCII.LF);
+      end loop;
+
+      Gmail_Smtp.Send
+        (From_Address => Sender,
+         App_Password => To_String (App_Password),
+         To_Name      => "",
+         To_Address   => To_String (System_Address),
+         Subject      => "emailer running on " & Host_Name & ":"
+                         & Natural'Image (Natural (Schedules.Length))
+                         & " schedules",
+         Body_Text    =>
+           "The schedule emailer started on " & Host_Name & "." & ASCII.LF
+           & ASCII.LF
+           & "This note is about the program, not about any one schedule."
+           & " Failures are reported to this address too: sends that fail,"
+           & " tabs that cannot be read, and the notice that the program"
+           & " has stopped. Each schedule tells its own supervisor"
+           & " separately." & ASCII.LF & ASCII.LF
+           & "Started: "
+           & Ada.Calendar.Formatting.Image
+               (Started,
+                Time_Zone => Ada.Calendar.Time_Zones.UTC_Time_Offset)
+           & ASCII.LF
+           & "Checking every"
+           & (if Fast_Set
+              then Integer'Image (Integer (Interval)) & " seconds"
+              else Integer'Image (Integer (Interval / 60.0)) & " minutes")
+           & ASCII.LF & ASCII.LF
+           & "Schedules watched:" & ASCII.LF & To_String (Watched)
+           & ASCII.LF
+           & "This note goes out every time the program starts, which"
+           & " includes after a reboot or a power cut." & ASCII.LF);
+      System_Notice_Owed := False;
+      Log ("sent the startup note to " & To_String (System_Address));
+   exception
+      when E : others =>
+         Log ("could not send the startup note yet, will try again: "
+              & Exception_Message (E));
+   end Send_System_Start_Notice;
+
+   --  Every so often, a note to SYSTEM_EMAIL saying the program is alive, so
+   --  silence means something is wrong and not merely that nothing failed.
+   --  One note for the program, like the startup note. HEARTBEAT is a
+   --  per-schedule row, so the period is the shortest any schedule asks for
+   --  and a schedule that leaves it at 0 does not ask at all. The day bucket
+   --  goes in the sent log, so restarts do not multiply the notes.
+   procedure Send_System_Heartbeat is
+      Days : Natural := 0;
+
+      Sender : constant String :=
+        (if From_Option /= Null_Unbounded_String then To_String (From_Option)
+         elsif not Schedules.Is_Empty
+         then To_String (Schedules.First_Element.Return_Address)
+         else "");
+
+      Watched : Unbounded_String;
+   begin
+      for Each of Schedules loop
+         if Each.Heartbeat_Days > 0
+           and then (Days = 0 or else Each.Heartbeat_Days < Days)
+         then
+            Days := Each.Heartbeat_Days;
+         end if;
+      end loop;
+
+      if Days = 0
+        or else System_Address = Null_Unbounded_String
+        or else Sender = ""
+        or else App_Password = Null_Unbounded_String
+        or else Dry_Run
+      then
+         return;
+      end if;
+
+      declare
+         Bucket : constant String :=
+           Ada.Strings.Fixed.Trim
+             (Integer'Image (Integer (Schedule_Dates.Today) / Days),
+              Ada.Strings.Left);
+         Key    : constant String := "system|heartbeat|" & Bucket;
+      begin
+         if Sent.Contains (Key) then
+            return;
+         end if;
+         for Each of Schedules loop
+            Append (Watched, "  " & To_String (Each.Name)
+                    & " (" & Each.Mode'Image & ")" & ASCII.LF);
+         end loop;
+         Gmail_Smtp.Send
+           (From_Address => Sender,
+            App_Password => To_String (App_Password),
+            To_Name      => "",
+            To_Address   => To_String (System_Address),
+            Subject      => "emailer is running on " & Host_Name,
+            Body_Text    =>
+              "The schedule emailer is still running on " & Host_Name & "."
+              & ASCII.LF & ASCII.LF
+              & "Started: "
+              & Ada.Calendar.Formatting.Image
+                  (Started,
+                   Time_Zone => Ada.Calendar.Time_Zones.UTC_Time_Offset)
+              & ASCII.LF
+              & "Schedules watched:" & ASCII.LF & To_String (Watched)
+              & ASCII.LF
+              & "This note repeats every" & Natural'Image (Days)
+              & " days. Silence means something is wrong, not that nothing"
+              & " failed." & ASCII.LF);
+         Sent.Add (Key, "system", "still-running note, by email");
+         Log ("sent the still-running note to " & To_String (System_Address));
+      end;
+   exception
+      when E : others =>
+         Log ("could not send the still-running note: "
+              & Exception_Message (E));
+   end Send_System_Heartbeat;
 
    --  Read the Schedules tab of the Scheduler sheet: a heading row naming
    --  the columns Name, URL and Mode (in any order), then one row per
@@ -3022,6 +3398,7 @@ procedure Emailer is
             if Sheet_Url /= "" then
                Load (Fresh);
                Log_Prefix := To_Unbounded_String (Label);
+               Schedule_Name := To_Unbounded_String (Name);
                Url := To_Unbounded_String (Sheet_Url);
                if Mode_Text = "" or else Mode_Text = "dynamic" then
                   Entry_For.Mode := Dynamic;
@@ -3086,6 +3463,8 @@ procedure Emailer is
                  Ada_Lib.Sheet.Open (Book, Wanted);
             begin
                Sync_From_Responses (Schedule);
+               Tab_Supervisor := Setting.Supervisor;
+               Tab_Supervisor_Name := Setting.Supervisor_Name;
                case Mode is
                   when Dynamic =>
                      Check_Schedule (Book, Schedule, Setting.Template);
@@ -3155,6 +3534,24 @@ begin
       end;
    end if;
 
+   --  Who to contact about each schedule. Kept in the environment rather
+   --  than in the templates, so one change reaches every message, and out
+   --  of the sheet, which is shared with the people being scheduled.
+   begin
+      Reminder_Text.Set_Contacts
+        (Ada.Environment_Variables.Value ("EMAILER_CONTACTS", ""));
+   exception
+      when E : Reminder_Text.Template_Error =>
+         --  A malformed setting is the operator's mistake, so it reports as
+         --  a usage error rather than crashing the run.
+         raise Usage_Error with Exception_Message (E);
+   end;
+
+   if Reminder_Text.Contact_Count > 0 then
+      Log ("read" & Natural'Image (Reminder_Text.Contact_Count)
+           & " contact variables from EMAILER_CONTACTS");
+   end if;
+
    if Twilio_Sid /= Null_Unbounded_String
      and then Twilio_Sender /= Null_Unbounded_String
    then
@@ -3213,6 +3610,7 @@ begin
       Save (Each);
    end loop;
    Log_Prefix := Null_Unbounded_String;
+   Send_System_Start_Notice;
 
    Cycles :
    loop
@@ -3220,6 +3618,8 @@ begin
          Check (Each);
       end loop;
       Log_Prefix := Null_Unbounded_String;
+      Send_System_Start_Notice;
+      Send_System_Heartbeat;
       exit Cycles when Once;
       delay Interval;
    end loop Cycles;
