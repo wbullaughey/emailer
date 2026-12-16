@@ -213,14 +213,13 @@ never appear in `ps`.
 ## Running at boot
 
 The program runs as a launch daemon, so it starts at boot with nobody logged
-in and restarts if it stops. `local.emailer.daemon.plist` in this directory is
-the source; install it once:
+in and restarts if it stops. `install-daemon.sh` fills the `@EMAILER_*@`
+placeholders in `local.emailer.daemon.plist.in` with this repo's own location,
+your home and your user name, so it works unchanged wherever the repo is
+checked out. Install it once (it asks for your password):
 
 ```
-sudo cp local.emailer.daemon.plist /Library/LaunchDaemons/local.emailer.plist
-sudo chown root:wheel /Library/LaunchDaemons/local.emailer.plist
-sudo chmod 644 /Library/LaunchDaemons/local.emailer.plist
-sudo launchctl bootstrap system /Library/LaunchDaemons/local.emailer.plist
+./install-daemon.sh
 ```
 
 After changing the program, a template or `run-emailer.sh`:
@@ -237,8 +236,10 @@ Because the login Keychain is locked before anyone logs in, `run-emailer.sh`
 reads the Gmail password and Twilio token from `~/.emailer/gmail_app_password`
 and `~/.emailer/twilio_auth_token` (mode 600) when the Keychain is
 unavailable. On a Mac with FileVault on, a daemon cannot start before login at
-all; use a launch agent in `~/Library/LaunchAgents` instead, which starts when
-you log in and can read the Keychain.
+all; run `./launch_mailer.sh` instead, which installs a login agent in
+`~/Library/LaunchAgents` (from `local.emailer.agent.plist.in`) that starts when
+you log in and can read the Keychain. Run the daemon or the agent, not both, or
+everything is sent twice.
 
 ## Rolling the dates (Apps Script)
 
