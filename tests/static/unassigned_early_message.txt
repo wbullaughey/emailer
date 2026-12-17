@@ -1,0 +1,12 @@
+Subject: @_job_@ still needs someone on @_date_@
+
+Hi @_name_@,
+
+No one has ticked the box for @_job_@ on @_date_@.
+
+@_description_@
+
+Please sign up on the schedule if you can take it.
+
+Thanks, Much
+Wayne

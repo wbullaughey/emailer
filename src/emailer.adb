@@ -130,15 +130,18 @@ procedure Emailer is
       Say ("  UNASSIGNED_EARLY_TEXT   TEXT_FILE, its shorter template for"
            & " texts (default: the UNASSIGNED_EARLY_EMAIL body)");
       Say ("  UNASSIGNED_EARLY_DAYS   how many days ahead it is sent"
-           & " (default 10)");
-      Say ("  SUPERVISOR-1, SUPERVISOR-2, ...  who is told that nobody is"
-           & " scheduled for that tab, numbered to match the TAB-N rows:"
-           & " their name in column B and their email address in column C."
-           & " Without one for a tab, ALERT_EMAIL is told, as before. In a"
-           & " Static schedule everyone on the tab is still told as well");
-      Say ("  SUPERVISOR         no longer used, and not the same as"
-           & " SUPERVISOR-1: use the numbered rows. Still accepted so an"
-           & " Options tab that names it works, and can be deleted");
+           & " (default 10). Dynamic schedules only: a Static schedule's"
+           & " jobs recur weekly, so its notice goes out at DAYS_BEFORE");
+      Say ("  SUPERVISOR-1, SUPERVISOR-2, ...  Dynamic only: who is told"
+           & " that nobody is scheduled for that tab, numbered to match the"
+           & " TAB-N rows, with their name in column B and their email"
+           & " address in column C. Without one for a tab, ALERT_EMAIL is"
+           & " told");
+      Say ("  SUPERVISOR         Static only: the one person told that"
+           & " nobody is scheduled, since a Static schedule reads one tab."
+           & " The address alone in column B, or their name in column B"
+           & " and the address in column C. Without it, ALERT_EMAIL is"
+           & " told. Everyone on the schedule is told as well");
       Say ("");
       Say ("The Options tab of the Scheduler sheet, for the whole program:");
       Say ("  TWILIO_SID         Twilio account, with TWILIO_AUTH_TOKEN set");
@@ -339,8 +342,11 @@ procedure Emailer is
    Early_Days     : Natural := 10;
 
    --  Tab holding one row per schedule tab: its name in column A and the
-   --  date of the last email sent for it in column B. The Apps Script that
-   --  rolls the dates reads this and stops rolling when it goes stale.
+   --  date of the last email sent for it in column B. In a Dynamic schedule
+   --  the Apps Script that rolls the dates reads this and stops rolling when
+   --  it goes stale, so renaming the tab there means renaming it in the
+   --  script as well. A Static schedule's dates are not rolled, so nothing
+   --  outside this program reads its status tab.
    Status_Tab : Unbounded_String;
 
    --  Where to report failures, at most once a day. Email is off unless
@@ -577,6 +583,12 @@ procedure Emailer is
            "TAB rows are now numbered: use TAB-1, TAB-2 and so on, with"
            & " NUMBER-TABS saying how many";
       elsif Is_Supervisor_Option (Name) then
+         if Mode_Folder = "static" then
+            raise Usage_Error with
+              Name & " is for a Dynamic schedule, which numbers its tabs. A"
+              & " Static schedule reads one tab, so it has a single"
+              & " SUPERVISOR row";
+         end if;
          declare
             Number : constant Natural :=
               Natural'Value (Name (Name'First + 11 .. Name'Last));
@@ -649,16 +661,38 @@ procedure Emailer is
             Alert_Phone := To_Unbounded_String (Number);
          end;
       elsif Name = "SUPERVISOR" then
-         --  No longer used: ALERT_EMAIL is told when nobody is scheduled.
-         --  The row is still accepted, because an unknown option stops the
-         --  program and these tabs already name it, but it is reported so
-         --  it is not silently doing nothing.
-         if not Looks_Like_Address (Value) then
+         --  A Static schedule reads one tab, so it has one supervisor and
+         --  this row names them. A Dynamic schedule watches several tabs
+         --  and numbers them instead.
+         if Mode_Folder /= "static" then
             raise Usage_Error with
-              "SUPERVISOR needs an email address, not """ & Value & """";
+              "SUPERVISOR is for a Static schedule. A Dynamic schedule uses"
+              & " SUPERVISOR-1, SUPERVISOR-2 and so on, one for each tab";
          end if;
-         Log ("SUPERVISOR is no longer used; ALERT_EMAIL is told when"
-              & " nobody is scheduled. The row can be deleted.");
+         declare
+            Second : constant String := Trim (To_String (Values (2)));
+            --  The address alone in column B, or the person's name in B and
+            --  their address in C, as the numbered rows have it.
+            Who     : constant String := (if Second = "" then "" else Value);
+            Address : constant String := (if Second = "" then Value
+                                          else Second);
+         begin
+            if not Looks_Like_Address (Address) then
+               raise Usage_Error with
+                 "SUPERVISOR needs an email address, either alone in column"
+                 & " B or with the person's name in column B and their"
+                 & " address in column C, not """ & Address & """";
+            elsif not Supervisor_Specs.Is_Empty then
+               raise Usage_Error with "SUPERVISOR is given more than once";
+            end if;
+            --  Stored as the first tab's, which for a Static schedule is
+            --  the only tab, so the rest of the program needs no special
+            --  case.
+            Supervisor_Specs.Append
+              (Supervisor_Spec'(Number  => 1,
+                                Name    => To_Unbounded_String (Who),
+                                Address => To_Unbounded_String (Address)));
+         end;
       elsif Name = "STATUS_TAB" then
          Status_Tab := To_Unbounded_String (Value);
       elsif Name = "UNASSIGNED" then
@@ -673,11 +707,14 @@ procedure Emailer is
          Unassigned.Has_Text := True;
       elsif Mode_Folder = "static"
         and then (Name = "UNASSIGNED_EARLY"
-                  or else Name = "UNASSIGNED_EARLY_DAYS"
-                  or else Name = "UNASSIGNED_EARLY_EMAIL"
-                  or else Name = "UNASSIGNED_EARLY_TEXT")
+                  or else Name = "UNASSIGNED_EARLY_DAYS")
       then
-         null;   --  a Static schedule has no early warning
+         --  A Static schedule's jobs recur weekly and its notices go out at
+         --  DAYS_BEFORE, so there is no separate lead time to set. The
+         --  UNASSIGNED_EARLY_EMAIL and _TEXT templates are still used: they
+         --  are what everyone on the schedule is told when a job has no box
+         --  ticked. UNASSIGNED_EARLY_DAYS applies to Dynamic schedules only.
+         null;
       elsif Name = "UNASSIGNED_EARLY" then
          raise Usage_Error with
            "UNASSIGNED_EARLY is now three rows: UNASSIGNED_EARLY_DAYS for the"
@@ -2903,25 +2940,40 @@ procedure Emailer is
          & Ada.Characters.Handling.To_Lower
              (To_String (Who.Address) & "|" & To_String (Who.Name)));
 
-      --  Nobody is ticked for Job: tell everyone on the tab, so anyone can
-      --  take it.
+      --  No box is ticked for Job. Everyone on the schedule is told, so
+      --  anyone can take it, and the supervisor is told through the
+      --  UNASSIGNED templates. Both go out at DAYS_BEFORE and, because the
+      --  key holds no date and Deliver asks Sent_Since the start of the
+      --  week, at most once a week per job.
       procedure Report_Empty
         (Job, Description : String;
          Date             : Schedule_Dates.Day_Number;
          Key_End          : String) is
+         --  Everyone hears the UNASSIGNED_EARLY wording when the schedule
+         --  sets it, and the UNASSIGNED wording when it does not, which is
+         --  what they were told before there was a choice. The key follows
+         --  the templates, so changing one does not silence the other for
+         --  the week.
+         Telling_All : constant Boolean := Has_Early or else Has_Unassigned;
+         For_All     : constant Message_Set :=
+           (if Has_Early then Early else Unassigned);
+         All_Key     : constant String :=
+           (if Has_Early then "|unassigned-early" else "|unassigned");
       begin
-         if Has_Unassigned then
+         if Telling_All then
             for P of People loop
-               Deliver (P, Unassigned, Job, Description, Date,
+               Deliver (P, For_All, Job, Description, Date,
                         Ahead => Days_Before,
-                        Key   => Person_Key (P) & Key_End & "|unassigned",
+                        Key   => Person_Key (P) & Key_End & All_Key,
                         Note  => ", nobody signed up");
             end loop;
+         end if;
 
-            --  Everyone on the tab has been told, so anyone can take it.
+         if Has_Unassigned then
+            --  Everyone on the schedule has been told, so anyone can take it.
             --  The tab's supervisor, or the alert address when it names none,
-            --  hears too -- unless that address is on the tab and so has had
-            --  it already.
+            --  hears too -- unless that address is on the schedule and so has
+            --  had it already.
             if Unassigned_Address /= Null_Unbounded_String
               and then (for all P of People =>
                           Ada.Characters.Handling.To_Lower
