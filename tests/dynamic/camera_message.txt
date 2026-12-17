@@ -4,7 +4,7 @@ Hi @_name_@,
 
 You are scheduled to operate the camera on @_date_@.
 
-If you will be unable to do the camera on @_date_@ please text wayne at @_Test-2.Camera.phone_@.
+If you will be unable to do the camera on @_date_@ please text @_supervisor.name_@ at @_supervisor.phone_@.
 
-Thanks, Much
-Wayne
+Thanks much,
+@_supervisor.name_@

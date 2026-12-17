@@ -4,7 +4,7 @@ Subject: Sunday In House Sound operator on @_date_@
 
 You are scheduled on @_date_@.
 
-Let me know if you unable to do it on @_date_@ please text Chris at @_Test-2.In House Sound.phone_@.
+If you are unable to do it on @_date_@ please text @_supervisor.name_@ at @_supervisor.phone_@.
 
-Thanks, Much
-Chris
+Thanks much,
+@_supervisor.name_@

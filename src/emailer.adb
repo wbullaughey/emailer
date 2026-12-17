@@ -86,8 +86,8 @@ procedure Emailer is
            & " count too");
       Say ("  FIRST_JOB_COLUMN   Static only, instead of FIRST_DATE_COLUMN:"
            & " first column of job checkboxes. Each is headed by a job name,"
-           & " and the tab of that name has rows Description and Date, the"
-           & " Date being a day of the week");
+           & " and the tab of that name has rows Description and Day, the"
+           & " Day being a day of the week");
       Say ("  DAYS_BEFORE        days before each date to send the email"
            & " (Static: 0 to 6, default 0, the day itself)");
       Say ("  RETURN_ADDRESS     Gmail address the email is sent from");
@@ -164,19 +164,17 @@ procedure Emailer is
            & " schedule. Each schedule still tells its own ALERT_EMAIL"
            & " that the program started, if NOTIFY_START says so");
       Say ("  SHEET_NAME         what the templates call a schedule whose"
-           & " Name cell on the Schedules tab is blank, the <sheet> of its"
-           & " @_<sheet>.<tab>.phone_@ variables (default Scheduler). A"
-           & " schedule with a name uses that instead");
+           & " Name cell on the Schedules tab is blank, its @_sheet_@"
+           & " (default Scheduler). A schedule with a name uses that"
+           & " instead");
       Say ("");
-      Say ("Set EMAILER_CONTACTS to who is responsible for each schedule,"
-           & " as <name>=<value> pairs separated by semicolons, for example");
-      Say ("  EMAILER_CONTACTS="
-           & """Scheduler.Camera.phone=484-678-7757;"
-           & "Scheduler.Camera.email=someone@example.org""");
-      Say ("Each becomes a template variable, so @_Scheduler.Camera.phone_@"
-           & " expands to the number and no template holds it. A variable a"
-           & " template names but this does not define is an error, not"
-           & " literal text in the message.");
+      Say ("Who to contact about a schedule comes from its SUPERVISOR rows,"
+           & " not from any template file, as @_supervisor.name_@,"
+           & " @_supervisor.email_@ and @_supervisor.phone_@. They are the"
+           & " supervisor of the tab being sent for, so no phone number or"
+           & " address is written into a template. A variable a template"
+           & " names but nothing defines is an error, not literal text in"
+           & " the message.");
       Say ("");
       Say ("options on the command line control how this run behaves:");
       Say ("  --dry-run          show each person's next email as it will be"
@@ -218,6 +216,21 @@ procedure Emailer is
       and then Ada.Strings.Fixed.Index (S, "@") < S'Last
       and then Ada.Strings.Fixed.Index (S, " ") = 0);
 
+   --  Enough digits for a number, and nothing but the punctuation people
+   --  write numbers with, so a name is never mistaken for one.
+   function Looks_Like_Phone (S : String) return Boolean is
+      Digits_Seen : Natural := 0;
+   begin
+      for C of S loop
+         if C in '0' .. '9' then
+            Digits_Seen := Digits_Seen + 1;
+         elsif C not in ' ' | '-' | '(' | ')' | '+' | '.' then
+            return False;
+         end if;
+      end loop;
+      return Digits_Seen >= 10;
+   end Looks_Like_Phone;
+
    ---------------------------------------------------------------------
    --  Settings from the command line
    ---------------------------------------------------------------------
@@ -241,11 +254,14 @@ procedure Emailer is
       Name       : Unbounded_String;
       Template   : Message_Set;
       --  The SUPERVISOR_N row for this tab: who is told that nobody is
-      --  scheduled for it, their name and their address. An empty address
-      --  falls back to the alert address, which is where these notices go
-      --  when no supervisor is named.
-      Supervisor      : Unbounded_String;
-      Supervisor_Name : Unbounded_String;
+      --  scheduled for it, their name, address and phone number. An empty
+      --  address falls back to the alert address, which is where these
+      --  notices go when no supervisor is named. The three are also the
+      --  @_supervisor.*_@ template variables, so a template can say who to
+      --  contact without holding the number itself.
+      Supervisor       : Unbounded_String;
+      Supervisor_Name  : Unbounded_String;
+      Supervisor_Phone : Unbounded_String;
    end record;
 
    --  The SHEET_NAME row of the Scheduler sheet: what the templates call this
@@ -254,11 +270,10 @@ procedure Emailer is
    Sheet_Name     : Unbounded_String := To_Unbounded_String ("Scheduler");
 
    --  The Name cell of this schedule's row on the Schedules tab, which the
-   --  templates use as the <sheet> of their @_<sheet>.<tab>.phone_@ and
-   --  @_<sheet>.<tab>.email_@ variables, and as their @_sheet_@. Empty when
-   --  the cell is blank, which is why it is kept apart from the Schedule's
-   --  Name: that falls back to "Schedules row N" so the log always names the
-   --  row, and no contact variable could be written to match such a prefix.
+   --  templates use as their @_sheet_@. Empty when the cell is blank, which
+   --  is why it is kept apart from the Schedule's Name: that falls back to
+   --  "Schedules row N" so the log always names the row, which would make a
+   --  poor name for a schedule in a message.
    Schedule_Name  : Unbounded_String;
 
    --  What the templates call the schedule being sent for.
@@ -318,6 +333,7 @@ procedure Emailer is
       Number  : Positive;   --  the N of its SUPERVISOR_N row
       Name    : Unbounded_String;
       Address : Unbounded_String;
+      Phone   : Unbounded_String;
    end record;
 
    package Spec_Vectors is new Ada.Containers.Vectors (Positive, Tab_Spec);
@@ -386,8 +402,9 @@ procedure Emailer is
    --  The Supervisor of the tab being checked, from its SUPERVISOR_N row.
    --  Set by the loop that opens each tab, as Log_Prefix is, and read only
    --  while that tab is being checked.
-   Tab_Supervisor      : Unbounded_String;
-   Tab_Supervisor_Name : Unbounded_String;
+   Tab_Supervisor       : Unbounded_String;
+   Tab_Supervisor_Name  : Unbounded_String;
+   Tab_Supervisor_Phone : Unbounded_String;
 
    --  Where a notice that nobody is scheduled goes: the tab's own supervisor
    --  when its SUPERVISOR_N row names one, otherwise the schedule's alert
@@ -397,6 +414,15 @@ procedure Emailer is
    function Unassigned_Address return Unbounded_String is
      (if Tab_Supervisor /= Null_Unbounded_String then Tab_Supervisor
       else Alert_Address);
+
+   --  What to call whoever is told that nobody signed up: the supervisor's
+   --  name, when the notice is going to them and their row gives one, and
+   --  nothing when it falls back to ALERT_EMAIL, which is a mailbox rather
+   --  than a person. Empty leaves the message greeting them by address, as
+   --  it always has.
+   function Unassigned_Name return Unbounded_String is
+     (if Tab_Supervisor /= Null_Unbounded_String
+      then Tab_Supervisor_Name else Null_Unbounded_String);
 
    --  How often to say it is still running, in days. 0 means never.
    Heartbeat_Days : Natural := 0;
@@ -466,6 +492,24 @@ procedure Emailer is
    Interval       : Duration := 600.0;
    Interval_Set   : Boolean := False;   --  INTERVAL row was given
    Fast_Set       : Boolean := False;   --  FAST row was given
+
+   --  How often the program checks, said in whichever unit is honest about
+   --  the value. INTERVAL is given in minutes but FAST in seconds, and both
+   --  end up here as seconds, so dividing by 60 regardless reported a
+   --  20-second cycle as "0 minutes". Anything that is not a whole number of
+   --  minutes is said in seconds.
+   function Interval_Text return String is
+      Seconds : constant Natural := Natural (Interval);
+      Minutes : constant Natural := Seconds / 60;
+   begin
+      if Seconds >= 60 and then Seconds mod 60 = 0 then
+         return Trim (Natural'Image (Minutes))
+           & (if Minutes = 1 then " minute" else " minutes");
+      else
+         return Trim (Natural'Image (Seconds))
+           & (if Seconds = 1 then " second" else " seconds");
+      end if;
+   end Interval_Text;
    Log_Path       : Unbounded_String :=
      To_Unbounded_String (Sent_Log.Default_Path);
    App_Password   : Unbounded_String;
@@ -506,6 +550,40 @@ procedure Emailer is
    --  The values of one option row, from columns B, C and D. Most options
    --  have only the first. Those not given are empty.
    subtype Option_Values is Ada_Lib.Sheet.Value_Array (1 .. 3);
+
+   --  A supervisor row names the person in column B, their email address in
+   --  column C and their phone number in column D. A Static schedule has one,
+   --  the SUPERVISOR row, and a Dynamic schedule one per tab, SUPERVISOR-N;
+   --  the columns mean the same in both, so both parse through here. Only the
+   --  address is required: a template naming a variable the row leaves out
+   --  expands it to nothing.
+   procedure Split_Supervisor
+     (Name    :     String;
+      Values  :     Option_Values;
+      Who     : out Unbounded_String;
+      Address : out Unbounded_String;
+      Phone   : out Unbounded_String)
+   is
+      Person : constant String := Trim (To_String (Values (1)));
+      Mail   : constant String := Trim (To_String (Values (2)));
+      Number : constant String := Trim (To_String (Values (3)));
+   begin
+      if Mail = "" then
+         raise Usage_Error with
+           Name & " needs the person's name in column B, their email address"
+           & " in column C and their phone number in column D; column C is"
+           & " empty";
+      elsif not Looks_Like_Address (Mail) then
+         raise Usage_Error with
+           Name & " needs an email address in column C, not """ & Mail & """";
+      elsif Number /= "" and then not Looks_Like_Phone (Number) then
+         raise Usage_Error with
+           Name & " needs a phone number in column D, not """ & Number & """";
+      end if;
+      Who     := To_Unbounded_String (Person);
+      Address := To_Unbounded_String (Mail);
+      Phone   := To_Unbounded_String (Number);
+   end Split_Supervisor;
 
    --  Whether Name is TAB_ and a number, as in TAB_1.
    function Is_Tab_Option (Name : String) return Boolean is
@@ -590,9 +668,11 @@ procedure Emailer is
               & " SUPERVISOR row";
          end if;
          declare
-            Number : constant Natural :=
+            Number  : constant Natural :=
               Natural'Value (Name (Name'First + 11 .. Name'Last));
-            Address : constant String := Trim (To_String (Values (2)));
+            Who     : Unbounded_String;
+            Address : Unbounded_String;
+            Phone   : Unbounded_String;
          begin
             if Number = 0 then
                raise Usage_Error with "tabs are numbered from SUPERVISOR-1";
@@ -600,19 +680,13 @@ procedure Emailer is
                      Spec.Number = Number)
             then
                raise Usage_Error with Name & " is given more than once";
-            elsif Address = "" then
-               raise Usage_Error with
-                 Name & " needs the person's name in column B and their"
-                 & " email address in column C; column C is empty";
-            elsif not Looks_Like_Address (Address) then
-               raise Usage_Error with
-                 Name & " needs an email address in column C, not """
-                 & Address & """";
             end if;
+            Split_Supervisor (Name, Values, Who, Address, Phone);
             Supervisor_Specs.Append
               (Supervisor_Spec'(Number  => Number,
-                                Name    => To_Unbounded_String (Value),
-                                Address => To_Unbounded_String (Address)));
+                                Name    => Who,
+                                Address => Address,
+                                Phone   => Phone));
          end;
       elsif Is_Tab_Option (Name) then
          declare
@@ -670,28 +744,22 @@ procedure Emailer is
               & " SUPERVISOR-1, SUPERVISOR-2 and so on, one for each tab";
          end if;
          declare
-            Second : constant String := Trim (To_String (Values (2)));
-            --  The address alone in column B, or the person's name in B and
-            --  their address in C, as the numbered rows have it.
-            Who     : constant String := (if Second = "" then "" else Value);
-            Address : constant String := (if Second = "" then Value
-                                          else Second);
+            Who     : Unbounded_String;
+            Address : Unbounded_String;
+            Phone   : Unbounded_String;
          begin
-            if not Looks_Like_Address (Address) then
-               raise Usage_Error with
-                 "SUPERVISOR needs an email address, either alone in column"
-                 & " B or with the person's name in column B and their"
-                 & " address in column C, not """ & Address & """";
-            elsif not Supervisor_Specs.Is_Empty then
+            if not Supervisor_Specs.Is_Empty then
                raise Usage_Error with "SUPERVISOR is given more than once";
             end if;
+            Split_Supervisor (Name, Values, Who, Address, Phone);
             --  Stored as the first tab's, which for a Static schedule is
             --  the only tab, so the rest of the program needs no special
             --  case.
             Supervisor_Specs.Append
               (Supervisor_Spec'(Number  => 1,
-                                Name    => To_Unbounded_String (Who),
-                                Address => To_Unbounded_String (Address)));
+                                Name    => Who,
+                                Address => Address,
+                                Phone   => Phone));
          end;
       elsif Name = "STATUS_TAB" then
          Status_Tab := To_Unbounded_String (Value);
@@ -895,6 +963,8 @@ procedure Emailer is
                                    Template   => Template,
                                    Supervisor => Null_Unbounded_String,
                                    Supervisor_Name =>
+                                     Null_Unbounded_String,
+                                   Supervisor_Phone =>
                                      Null_Unbounded_String));
       elsif Number_Tabs = 0 then
          raise Usage_Error with
@@ -926,7 +996,8 @@ procedure Emailer is
                            else Messages_From (To_String (Spec.Email_File),
                                                To_String (Spec.Text_File))),
                         Supervisor => Null_Unbounded_String,
-                        Supervisor_Name => Null_Unbounded_String));
+                        Supervisor_Name => Null_Unbounded_String,
+                        Supervisor_Phone => Null_Unbounded_String));
                end if;
             end loop;
             if not Found then
@@ -947,6 +1018,7 @@ procedure Emailer is
          end if;
          Tabs (Spec.Number).Supervisor := Spec.Address;
          Tabs (Spec.Number).Supervisor_Name := Spec.Name;
+         Tabs (Spec.Number).Supervisor_Phone := Spec.Phone;
       end loop;
 
       if Unassigned.Has_Text and then not Has_Unassigned then
@@ -1130,10 +1202,14 @@ procedure Emailer is
       To_Name   : constant String := (if Name = "" then Address else Name);
       Subject   : constant String := Reminder_Text.Fill
         (To_String (Pattern.Subject), To_Name, Address, Date_Text, Days, Tab,
-         Short, Job, Description, Time, Template_Prefix);
+         Short, Job, Description, Time, Template_Prefix,
+         To_String (Tab_Supervisor_Name), To_String (Tab_Supervisor),
+         To_String (Tab_Supervisor_Phone));
       Body_Text : constant String := Reminder_Text.Fill
         (To_String (Pattern.Body_Text), To_Name, Address, Date_Text, Days, Tab,
-         Short, Job, Description, Time, Template_Prefix);
+         Short, Job, Description, Time, Template_Prefix,
+         To_String (Tab_Supervisor_Name), To_String (Tab_Supervisor),
+         To_String (Tab_Supervisor_Phone));
 
       --  Print the message for a dry run, indented under its log line.
       procedure Show_Body is
@@ -1386,8 +1462,8 @@ procedure Emailer is
          Append (Tab_List, "  " & To_String (Setting.Name) & ASCII.LF);
       end loop;
       return
-        "The schedule emailer is running on the Mac and checking every"
-        & Integer'Image (Integer (Interval / 60.0)) & " minutes." & ASCII.LF
+        "The schedule emailer is running on the Mac and checking every "
+        & Interval_Text & "." & ASCII.LF
         & ASCII.LF
         & "Started: "
         & Ada.Calendar.Formatting.Image
@@ -2185,7 +2261,8 @@ procedure Emailer is
             --  Who is told when nobody signed up: the alert address.
             To_Address : constant Unbounded_String := Unassigned_Address;
             Alert : constant Person :=
-              (Address => To_Address, Phone => Alert_Phone,
+              (Name => Unassigned_Name,
+               Address => To_Address, Phone => Alert_Phone,
                Consented => True, Row => 1, others => <>);
          begin
             if Mode = Dynamic and then Has_Early then
@@ -2696,7 +2773,7 @@ procedure Emailer is
                        Tab & " for " & Schedule_Dates.Iso_Image (Next_Date)
                        & ", nobody signed up";
                      Who  : constant Person :=
-                       (Name      => Null_Unbounded_String,
+                       (Name      => Unassigned_Name,
                         Address   => To_Address,
                         Phone     => Alert_Phone,
                         Prefers   => Null_Unbounded_String,
@@ -2803,7 +2880,7 @@ procedure Emailer is
    --  Check one tab of a Static schedule. Each row with an email address is
    --  a person, and each column from Job_Column on is a job, named by the
    --  nearest text above the first person. The tab with the job's name gives
-   --  its Description and, as Date, the day of the week it is done. Everyone
+   --  its Description and, as Day, the day of the week it is done. Everyone
    --  ticked for a job hears about it once a week.
    --
    --  Unlike Check_Schedule, rows sharing an address are separate people.
@@ -2983,7 +3060,8 @@ procedure Emailer is
             then
                declare
                   Boss : constant Person :=
-                    (Address   => Unassigned_Address,
+                    (Name      => Unassigned_Name,
+                     Address   => Unassigned_Address,
                      Consented => True,
                      Row       => 1,
                      others    => <>);
@@ -3016,7 +3094,7 @@ procedure Emailer is
             begin
                if Label = "description" then
                   Description := Value;
-               elsif Label = "date" then
+               elsif Label = "day" then
                   Day_Text := Value;
                end if;
             end;
@@ -3024,7 +3102,7 @@ procedure Emailer is
 
          Schedule_Dates.Parse_Weekday (To_String (Day_Text), Valid, Day);
          if not Valid then
-            Fail ("the """ & Job & """ tab needs a Date row with a day of the"
+            Fail ("the """ & Job & """ tab needs a Day row with a day of the"
                   & " week, not """ & To_String (Day_Text) & """");
             return;
          end if;
@@ -3306,10 +3384,7 @@ procedure Emailer is
                (Started,
                 Time_Zone => Ada.Calendar.Time_Zones.UTC_Time_Offset)
            & ASCII.LF
-           & "Checking every"
-           & (if Fast_Set
-              then Integer'Image (Integer (Interval)) & " seconds"
-              else Integer'Image (Integer (Interval / 60.0)) & " minutes")
+           & "Checking every " & Interval_Text
            & ASCII.LF & ASCII.LF
            & "Schedules watched:" & ASCII.LF & To_String (Watched)
            & ASCII.LF
@@ -3517,6 +3592,7 @@ procedure Emailer is
                Sync_From_Responses (Schedule);
                Tab_Supervisor := Setting.Supervisor;
                Tab_Supervisor_Name := Setting.Supervisor_Name;
+               Tab_Supervisor_Phone := Setting.Supervisor_Phone;
                case Mode is
                   when Dynamic =>
                      Check_Schedule (Book, Schedule, Setting.Template);
@@ -3586,24 +3662,6 @@ begin
       end;
    end if;
 
-   --  Who to contact about each schedule. Kept in the environment rather
-   --  than in the templates, so one change reaches every message, and out
-   --  of the sheet, which is shared with the people being scheduled.
-   begin
-      Reminder_Text.Set_Contacts
-        (Ada.Environment_Variables.Value ("EMAILER_CONTACTS", ""));
-   exception
-      when E : Reminder_Text.Template_Error =>
-         --  A malformed setting is the operator's mistake, so it reports as
-         --  a usage error rather than crashing the run.
-         raise Usage_Error with Exception_Message (E);
-   end;
-
-   if Reminder_Text.Contact_Count > 0 then
-      Log ("read" & Natural'Image (Reminder_Text.Contact_Count)
-           & " contact variables from EMAILER_CONTACTS");
-   end if;
-
    if Twilio_Sid /= Null_Unbounded_String
      and then Twilio_Sender /= Null_Unbounded_String
    then
@@ -3642,9 +3700,7 @@ begin
 
    Log ("emailer started: watching"
         & Natural'Image (Natural (Schedules.Length))
-        & " schedules, checking every"
-        & (if Fast_Set then Integer'Image (Integer (Interval)) & " seconds"
-           else Integer'Image (Integer (Interval / 60.0)) & " minutes")
+        & " schedules, checking every " & Interval_Text
         & (if Dry_Run then " (dry run)" else ""));
 
    for Each of Schedules loop

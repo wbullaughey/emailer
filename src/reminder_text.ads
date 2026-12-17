@@ -21,13 +21,19 @@
 --                special event's
 --     @_time_@   the time of a special event, e.g. "7:00 PM"
 --
---  Who to contact about a schedule is not written into the templates. It
---  comes from the environment, through Set_Contacts, as variables named
---  <sheet>.<tab>.phone and <sheet>.<tab>.email, so a template says
+--     @_supervisor.name_@   the person responsible for this tab
+--     @_supervisor.email_@  their email address
+--     @_supervisor.phone_@  their phone number
 --
---     can't make it? text @_Scheduler.Camera.phone_@
+--  Who to contact about a schedule is not written into the templates. The
+--  three supervisor variables come from the schedule spreadsheet's Options
+--  tab, from the SUPERVISOR row of a Static schedule or the SUPERVISOR-N row
+--  of the tab being sent for, so a template says
 --
---  and the number lives in one place for every template that needs it.
+--     can't make it? text @_supervisor.name_@ at @_supervisor.phone_@
+--
+--  and no template file holds a phone number or an address. The templates
+--  are in the repository; the spreadsheets are not.
 --
 --  A variable a template names but nothing defines raises Template_Error
 --  rather than reaching the recipient as literal text, which is what the
@@ -43,21 +49,6 @@ package Reminder_Text is
       Subject   : Ada.Strings.Unbounded.Unbounded_String;
       Body_Text : Ada.Strings.Unbounded.Unbounded_String;
    end record;
-
-   --  The contact variables, as EMAILER_CONTACTS gives them: pairs of
-   --  <name>=<value> separated by semicolons, for example
-   --
-   --     Scheduler.Camera.phone=484-678-7757;Scheduler.Camera.email=a@b.org
-   --
-   --  Names and values are trimmed, so spaces may surround either, and a
-   --  name may hold spaces, as a tab like "In House Sound" does. Empty
-   --  entries are skipped, so a trailing semicolon is allowed, and an empty
-   --  Spec defines nothing. Call it once, before any Fill.
-   --  Raises Template_Error for an entry with no "=" or an empty name.
-   procedure Set_Contacts (Spec : String);
-
-   --  How many contact variables Set_Contacts defined, for the log.
-   function Contact_Count return Natural;
 
    function Default_Template return Template;
 
@@ -84,6 +75,9 @@ package Reminder_Text is
       Job         : String := "";
       Description : String := "";
       Time        : String := "";
-      Sheet       : String := "") return String;
+      Sheet       : String := "";
+      Supervisor       : String := "";
+      Supervisor_Email : String := "";
+      Supervisor_Phone : String := "") return String;
 
 end Reminder_Text;

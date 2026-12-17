@@ -490,72 +490,30 @@ begin
                           Job => "Job 1", Description => "Sweep"),
       "Job 1: Sweep", "job placeholders");
 
-   --  The contact variables. The prefix is the schedule's name from the
-   --  Schedules tab, so it can hold a hyphen, as Test-2 does, as well as a tab
-   --  name holding spaces; and an address whose "@" must not be taken for a
-   --  variable.
-   declare
-      Raised : Boolean;
-   begin
-      Reminder_Text.Set_Contacts
-        ("Test-2.Camera.phone=484-678-7757; "
-         & "Test-2.In House Sound.phone = 419-602-7236;"
-         & "Test-2.Camera.email=someone@example.org;");
-      Check_Equal (Natural'Image (Reminder_Text.Contact_Count), " 3",
-                   "contact count");
-      Check_Equal
-        (Reminder_Text.Fill ("text @_Test-2.Camera.phone_@", "", "", "", 0),
-         "text 484-678-7757", "contact phone");
-      Check_Equal
-        (Reminder_Text.Fill
-           ("text @_Test-2.In House Sound.phone_@", "", "", "", 0),
-         "text 419-602-7236", "contact phone with spaces");
-      Check_Equal
-        (Reminder_Text.Fill ("mail @_Test-2.Camera.email_@", "", "", "", 0),
-         "mail someone@example.org", "contact email");
-      Check_Equal
-        (Reminder_Text.Fill ("write to someone@example.org", "", "", "", 0),
-         "write to someone@example.org", "literal at sign");
+   --  Who to contact about a tab. These come from the schedule
+   --  spreadsheet's SUPERVISOR rows, so no template file holds a number, and
+   --  a template that names one must still expand.
+   Check_Equal
+     (Reminder_Text.Fill
+        ("text @_supervisor.name_@ at @_supervisor.phone_@",
+         "", "", "", 0,
+         Supervisor       => "Wayne",
+         Supervisor_Phone => "484-678-7757"),
+      "text Wayne at 484-678-7757", "supervisor name and phone");
+   Check_Equal
+     (Reminder_Text.Fill
+        ("mail @_supervisor.email_@", "", "", "", 0,
+         Supervisor_Email => "someone@example.org"),
+      "mail someone@example.org", "supervisor email");
 
-      --  What the schedule's own name buys: two schedules whose tabs share a
-      --  name, as Test-2 and Streaming both have a Camera, keep separate
-      --  contacts. One SHEET_NAME for the program could not say this.
-      Reminder_Text.Set_Contacts
-        ("Test-2.Camera.phone=484-678-7757;"
-         & "Streaming.Camera.phone=419-602-7236");
-      Check_Equal
-        (Reminder_Text.Fill ("text @_Test-2.Camera.phone_@", "", "", "", 0),
-         "text 484-678-7757", "same tab, first schedule");
-      Check_Equal
-        (Reminder_Text.Fill ("text @_Streaming.Camera.phone_@", "", "", "", 0),
-         "text 419-602-7236", "same tab, second schedule");
-
-      --  An entry with no "=" is the operator's mistake and must be told.
-      Raised := False;
-      begin
-         Reminder_Text.Set_Contacts ("Test-2.Camera.phone");
-      exception
-         when Reminder_Text.Template_Error => Raised := True;
-      end;
-      Check (Raised, "contacts without =");
-
-      Raised := False;
-      begin
-         Reminder_Text.Set_Contacts ("=484-678-7757");
-      exception
-         when Reminder_Text.Template_Error => Raised := True;
-      end;
-      Check (Raised, "contacts without a name");
-
-      --  A trailing or doubled semicolon is allowed, and an empty setting
-      --  defines nothing.
-      Reminder_Text.Set_Contacts ("a=1;;b=2;");
-      Check_Equal (Natural'Image (Reminder_Text.Contact_Count), " 2",
-                   "contacts skipping empties");
-      Reminder_Text.Set_Contacts ("");
-      Check_Equal (Natural'Image (Reminder_Text.Contact_Count), " 0",
-                   "no contacts");
-   end;
+   --  An address in the text is not a variable, and a tab whose supervisor
+   --  row names nobody expands to nothing rather than raising.
+   Check_Equal
+     (Reminder_Text.Fill ("write to someone@example.org", "", "", "", 0),
+      "write to someone@example.org", "literal at sign");
+   Check_Equal
+     (Reminder_Text.Fill ("text @_supervisor.phone_@", "", "", "", 0),
+      "text ", "supervisor not named");
 
    --  Ada_Lib.Template reserves its operators even in ordinary text, so a
    --  standalone "or", "and" or "-" in a message is refused. Only whole

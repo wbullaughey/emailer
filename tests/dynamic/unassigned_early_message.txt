@@ -6,5 +6,5 @@ No one has signed up yet for @_tab_@ on @_date_@.
 
 Please sign up on the schedule.
 
-Thanks, Much
-Wayne
+Thanks much,
+@_supervisor.name_@

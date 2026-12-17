@@ -1,4 +1,3 @@
-with Ada.Containers.Vectors;
 with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada_Lib.Directory;
@@ -10,9 +9,6 @@ package body Reminder_Text is
    use Ada.Strings.Unbounded;
 
    package Template_Parameters renames Ada_Lib.Template.Parameters;
-
-   --  For "&", which joins the schedule's variables to the contacts.
-   use type Template_Parameters.Parameter_Array;
 
    LF : constant Character := ASCII.LF;
 
@@ -55,6 +51,17 @@ package body Reminder_Text is
    Time_Parameter        : constant Template_Parameters.String_Parameter_Access
      := New_Parameter ("time");
 
+   --  Who is responsible for the tab being sent for, from the schedule
+   --  spreadsheet's Options tab rather than from any template file.
+   Supervisor_Parameter  : constant Template_Parameters.String_Parameter_Access
+     := New_Parameter ("supervisor.name");
+   Supervisor_Email_Parameter :
+     constant Template_Parameters.String_Parameter_Access
+     := New_Parameter ("supervisor.email");
+   Supervisor_Phone_Parameter :
+     constant Template_Parameters.String_Parameter_Access
+     := New_Parameter ("supervisor.phone");
+
    function Schedule_Parameters return Template_Parameters.Parameter_Array is
      (Ada_Lib.Template.Named_Parameter_Class_Access (Name_Parameter),
       Ada_Lib.Template.Named_Parameter_Class_Access (Email_Parameter),
@@ -66,62 +73,12 @@ package body Reminder_Text is
       Ada_Lib.Template.Named_Parameter_Class_Access (Short_Parameter),
       Ada_Lib.Template.Named_Parameter_Class_Access (Job_Parameter),
       Ada_Lib.Template.Named_Parameter_Class_Access (Description_Parameter),
-      Ada_Lib.Template.Named_Parameter_Class_Access (Time_Parameter));
-
-   --  The contact variables, from the environment. Built once.
-   package Parameter_Vectors is new Ada.Containers.Vectors
-     (Index_Type   => Positive,
-      Element_Type => Ada_Lib.Template.Named_Parameter_Class_Access,
-      "="          => Ada_Lib.Template."=");
-
-   Contacts : Parameter_Vectors.Vector;
-
-   function Contact_Count return Natural is (Natural (Contacts.Length));
-
-   procedure Set_Contacts (Spec : String) is
-      First : Positive := Spec'First;
-
-      procedure Add (Entry_Text : String) is
-         Trimmed : constant String :=
-           Ada.Strings.Fixed.Trim (Entry_Text, Ada.Strings.Both);
-         Equals  : constant Natural := Ada.Strings.Fixed.Index (Trimmed, "=");
-      begin
-         if Trimmed = "" then
-            return;                 --  a trailing or doubled semicolon
-         elsif Equals = 0 then
-            raise Template_Error with
-              "EMAILER_CONTACTS entry """ & Trimmed & """ has no ""=""";
-         end if;
-         declare
-            Name  : constant String := Ada.Strings.Fixed.Trim
-              (Trimmed (Trimmed'First .. Equals - 1), Ada.Strings.Both);
-            Value : constant String := Ada.Strings.Fixed.Trim
-              (Trimmed (Equals + 1 .. Trimmed'Last), Ada.Strings.Both);
-            Item  : constant Template_Parameters.String_Parameter_Access :=
-              New_Parameter (Name);
-         begin
-            if Name = "" then
-               raise Template_Error with
-                 "EMAILER_CONTACTS entry """ & Trimmed & """ has no name";
-            end if;
-            Template_Parameters.Set (Item.all, 1, Value);
-            Contacts.Append
-              (Ada_Lib.Template.Named_Parameter_Class_Access (Item));
-         end;
-      end Add;
-
-   begin
-      Contacts.Clear;
-      for Index in Spec'Range loop
-         if Spec (Index) = ';' then
-            Add (Spec (First .. Index - 1));
-            First := Index + 1;
-         end if;
-      end loop;
-      if First <= Spec'Last then
-         Add (Spec (First .. Spec'Last));
-      end if;
-   end Set_Contacts;
+      Ada_Lib.Template.Named_Parameter_Class_Access (Time_Parameter),
+      Ada_Lib.Template.Named_Parameter_Class_Access (Supervisor_Parameter),
+      Ada_Lib.Template.Named_Parameter_Class_Access
+        (Supervisor_Email_Parameter),
+      Ada_Lib.Template.Named_Parameter_Class_Access
+        (Supervisor_Phone_Parameter));
 
    function Default_Template return Template is
      ((Subject   => To_Unbounded_String ("Reminder: @_date_@"),
@@ -209,7 +166,10 @@ package body Reminder_Text is
       Job         : String := "";
       Description : String := "";
       Time        : String := "";
-      Sheet       : String := "") return String
+      Sheet       : String := "";
+      Supervisor       : String := "";
+      Supervisor_Email : String := "";
+      Supervisor_Phone : String := "") return String
    is
       Days_Image : constant String :=
         Ada.Strings.Fixed.Trim (Natural'Image (Days_Until), Ada.Strings.Left);
@@ -232,17 +192,14 @@ package body Reminder_Text is
       Template_Parameters.Set (Job_Parameter.all, 1, Job);
       Template_Parameters.Set (Description_Parameter.all, 1, Description);
       Template_Parameters.Set (Time_Parameter.all, 1, Time);
+      Template_Parameters.Set (Supervisor_Parameter.all, 1, Supervisor);
+      Template_Parameters.Set
+        (Supervisor_Email_Parameter.all, 1, Supervisor_Email);
+      Template_Parameters.Set
+        (Supervisor_Phone_Parameter.all, 1, Supervisor_Phone);
 
-      declare
-         Contact_List : Template_Parameters.Parameter_Array
-                          (1 .. Natural (Contacts.Length));
-      begin
-         for Index in Contact_List'Range loop
-            Contact_List (Index) := Contacts (Index);
-         end loop;
-         return Ada_Lib.Template.Compile.Compile
-           (Compiled, Pattern, Schedule_Parameters & Contact_List);
-      end;
+      return Ada_Lib.Template.Compile.Compile
+        (Compiled, Pattern, Schedule_Parameters);
    exception
       --  A name no variable defines, or a template the compiler rejects.
       --  Reported against the message rather than killing the run.

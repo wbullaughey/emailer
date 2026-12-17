@@ -1,1 +1,1 @@
-Camera duty @_short_@: you are scheduled. Can't make it? Text Wayne @_Test-2.Camera.phone_@. Reply STOP to stop texts.
+Camera duty @_short_@: you are scheduled. Can't make it? Text @_supervisor.name_@ @_supervisor.phone_@. Reply STOP to stop texts.

@@ -40,5 +40,7 @@ export GMAIL_APP_PASSWORD
 SENT_LOG="$HOME/.emailer/multi-log.txt"
 rm -f "$SENT_LOG"
 
+# Anything given to this script is passed on, so ./test.sh --dry-run shows the
+# messages without sending them.
 bin/emailer "https://docs.google.com/spreadsheets/d/1FM9FRnfuiJrEKq30GnlhAC_SNvsqRofR94QwXNUsI6Y/edit?gid=1971351835#gid=1971351835" \
---once
+--once "$@"

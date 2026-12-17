@@ -8,5 +8,5 @@ No one has ticked the box for @_job_@ on @_date_@.
 
 Please sign up on the schedule if you can take it.
 
-Thanks, Much
-Wayne
+Thanks much,
+@_supervisor.name_@

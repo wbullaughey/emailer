@@ -86,7 +86,7 @@ for each job instead of a column for each date. Jobs repeat every week.
   separate people. A ticked checkbox gives that person the column's job.
 - A job column is headed by the job's name, and there is a tab of that name
   of name and value pairs, the name in column A and the value in column B:
-  `Description`, and `Date`, a day of the week such as `Saturday`. Row 1 can be
+  `Description`, and `Day`, a day of the week such as `Saturday`. Row 1 can be
   column headings. The description also appears in the sent log.
 - Everyone ticked for a job gets one message a week for it, `DAYS_BEFORE` days
   ahead of that day: 0 to 6, and 0, the day itself, if not given. Somebody
@@ -139,33 +139,41 @@ replaced used to do.
 
 ### Who to contact
 
-Templates do not hold phone numbers or email addresses. Set
-`EMAILER_CONTACTS` to who is responsible for each schedule, as
-`<name>=<value>` pairs separated by semicolons:
+Templates hold no phone numbers and no email addresses. Who to contact comes
+from the schedule spreadsheet's Options tab, from the `SUPERVISOR` row of a
+Static schedule or the `SUPERVISOR-N` row of the tab being sent for, as three
+variables:
+
+| Variable | What it holds |
+|---|---|
+| `@_supervisor.name_@` | the person responsible for this tab |
+| `@_supervisor.email_@` | their email address |
+| `@_supervisor.phone_@` | their phone number |
+
+So a template says
 
 ```
-EMAILER_CONTACTS="Scheduler.Camera.phone=484-678-7757;\
-Scheduler.In House Sound.phone=419-602-7236;\
-Scheduler.Camera.email=someone@example.org"
+Can't make it? Text @_supervisor.name_@ at @_supervisor.phone_@.
 ```
 
-Each pair becomes a variable, named `<sheet>.<tab>.phone` or
-`<sheet>.<tab>.email`, where `<sheet>` is the schedule's name, from the Name
-column of the Scheduler's Schedules tab, and `<tab>` the Google tab. A template
-then says
+and the same wording serves every tab, each message naming that tab's own
+supervisor. Nothing in the repository holds a number or an address: the
+templates are committed, the spreadsheets are not.
+
+A supervisor row names the person in column B, their email address in column
+C and their phone number in column D. A Static schedule has one such row and a
+Dynamic schedule one per tab, and the columns mean the same in both, so both
+are read by the same code:
 
 ```
-Can't make it? Text @_Test-2.Camera.phone_@.
+supervisor    | Wayne  | wayne@example.org | 484-678-7757
+supervisor-1  | Wayne  | wayne@example.org | 484-678-7757
+supervisor-2  | Leland | leland@example.org | 419-602-7236
 ```
 
-Because the prefix is the schedule's own name, two schedules can each have a
-tab called `Camera` and still name different people for it. A schedule whose
-Name cell is blank falls back to the `SHEET_NAME` option.
-
-so the number lives in one place for every template that needs it, and in
-the environment rather than in the spreadsheet, which the people being
-scheduled can see. Spaces may surround a name or a value, and a name may
-hold spaces, as the tab "In House Sound" does.
+Only the address is required. A template that names a variable the row leaves
+out expands it to nothing rather than failing, and a tab with no supervisor row
+of its own leaves all three empty.
 
 ### Words a template may not use
 
@@ -245,7 +253,7 @@ option with several values has one in each of columns B, C and D:
 | `--fast=SECONDS` | seconds between checks, instead of `--interval`; handy for testing. Giving both `--fast` and `--interval` is an error |
 | `--log=FILE` | where sent reminders are recorded |
 | `SYSTEM_EMAIL` (Scheduler Options tab) | one address for notes about the program rather than about any one schedule: that it started, naming the host and the schedules watched; the still-running note every `HEARTBEAT` days; the daily failure report; and the notice that it stopped after an error. Each is sent once for the program, not once per schedule. Since `HEARTBEAT` is a per-schedule row, the still-running note repeats on the shortest period any schedule asks for. With this set, `ALERT_EMAIL` is used only for the failure text fallback; each schedule still tells its own `ALERT_EMAIL` that the program started, if `NOTIFY_START` says so |
-| `SHEET_NAME` (Scheduler Options tab) | what the templates call a schedule whose Name cell on the Schedules tab is blank: the `<sheet>` of its `@_<sheet>.<tab>.phone_@` and `@_<sheet>.<tab>.email_@` variables, and its `@_sheet_@` (default `Scheduler`). A schedule with a name uses that instead, so this is only a fallback |
+| `SHEET_NAME` (Scheduler Options tab) | what the templates call a schedule whose Name cell on the Schedules tab is blank: its `@_sheet_@` (default `Scheduler`). A schedule with a name uses that instead, so this is only a fallback |
 
 ## One-time setup
 

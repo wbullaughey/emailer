@@ -56,3 +56,13 @@ streaming_message.txt
 streaming_sound_message.txt
 streaming_sound_text.txt
 /run.sh
+
+# Everything under tests/ belongs in the repository. These templates name no
+# volunteer and hold no phone number or address, so there is nothing to keep
+# local, and the bare names above -- plus a global *.txt rule -- would
+# otherwise hide a newly added one from "git add" without saying so. This
+# repository's rules outrank the global ones, and it comes after those names,
+# so it wins. production/ stays out, by its own rule above.
+!tests/**
+# ...except the Finder's clutter.
+tests/**/.DS_Store
