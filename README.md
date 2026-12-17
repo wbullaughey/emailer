@@ -100,8 +100,11 @@ for each job instead of a column for each date. Jobs repeat every week.
   sent, so nobody gets the same message twice.
 - When nobody is ticked for a job, the `UNASSIGNED_EMAIL` notice goes to everyone on
   the tab, by email or text (`UNASSIGNED_TEXT`) as each prefers, at the same
-  time reminders would. Without an `UNASSIGNED_EMAIL` row no such message is sent. The
-  `UNASSIGNED_EARLY_` options are ignored.
+  time reminders would. Without an `UNASSIGNED_EMAIL` row no such message is sent.
+  `UNASSIGNED_EARLY_DAYS` is ignored, there being no separate lead time to
+  set, but `UNASSIGNED_EARLY_EMAIL` and `UNASSIGNED_EARLY_TEXT` are not: when
+  they are given, everyone is told in their wording instead, still at
+  `DAYS_BEFORE` and at most once a week per job.
 - `--tell` covers Dynamic schedules only.
 
 Message files are in the `static` subfolder of `FOLDER`.

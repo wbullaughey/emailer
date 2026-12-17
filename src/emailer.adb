@@ -125,8 +125,10 @@ procedure Emailer is
            & " notice sent as a text (default: the UNASSIGNED_EMAIL body)");
       Say ("  UNASSIGNED_EARLY_EMAIL  EMAIL_FILE, the template for an"
            & " earlier warning to everyone on the tab about the same empty"
-           & " date (Static: the three UNASSIGNED_EARLY options are"
-           & " ignored)");
+           & " date. A Static schedule uses it as well, as the wording"
+           & " everyone is told when a job has no box ticked, at"
+           & " DAYS_BEFORE and at most once a week per job; it falls back"
+           & " to UNASSIGNED_EMAIL when this is not given");
       Say ("  UNASSIGNED_EARLY_TEXT   TEXT_FILE, its shorter template for"
            & " texts (default: the UNASSIGNED_EARLY_EMAIL body)");
       Say ("  UNASSIGNED_EARLY_DAYS   how many days ahead it is sent"
