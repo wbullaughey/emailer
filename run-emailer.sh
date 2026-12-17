@@ -2,6 +2,11 @@
 # Runs the emailer for launchd (see restart-emailer.sh), sending for real.
 # URL is the production Scheduler sheet; every other setting comes from its
 # Options tab and those of the schedules it lists.
+#
+# Anything given to this script is passed on, so ./run-emailer.sh --dry-run
+# --once shows what would be sent and exits without sending or recording. The
+# plists name this script with no arguments of their own, so launchd keeps
+# getting the real run.
 URL="https://docs.google.com/spreadsheets/d/1qAvS_qakfQ08PdJmaPS_ox3P97ATR439XHYegjrILG8/edit?gid=2057161984#gid=2057161984"
 
 cd "$(dirname "$0")" || exit 1
@@ -32,4 +37,4 @@ if [ -z "$TWILIO_AUTH_TOKEN" ]; then
 fi
 export TWILIO_AUTH_TOKEN
 
-bin/emailer "$URL"
+bin/emailer "$URL" "$@"
