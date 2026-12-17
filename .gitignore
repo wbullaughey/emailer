@@ -55,7 +55,6 @@ inhouse_sound_text.txt
 streaming_message.txt
 streaming_sound_message.txt
 streaming_sound_text.txt
-/run.sh
 
 # Everything under tests/ belongs in the repository. These templates name no
 # volunteer and hold no phone number or address, so there is nothing to keep
