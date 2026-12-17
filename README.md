@@ -223,6 +223,7 @@ option with several values has one in each of columns B, C and D:
 
 | option | |
 |---|---|
+| `FOLDER` (Scheduler Options tab) | where the message files are: `templates`, whose `dynamic` and `static` subfolders hold the templates for each kind of schedule. One tree serves every schedule, test and live alike |
 | `--tab=NAME` | a tab to watch; repeat it for several tabs. Without it, the tab named by the URL is used |
 | `--tab=NAME:FILE` | the same, but that tab uses its own template file |
 | `UNASSIGNED_EMAIL` (Options tab) | email template for telling the alert recipients (`--alert-email` and `--alert-text`) — or the first person on the tab when neither alert is set — that nobody is scheduled for a tab's next date. Sent at the same lead time as reminders, once per tab per date. Without this option, no such message is sent |

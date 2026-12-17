@@ -43,21 +43,17 @@ slickedit/*
 # One-off --tell message, kept on the Mac only.
 tell.txt
 
-# The templates all belong in the repository, production/ as well as tests/.
-# They were kept local when they named volunteers and held their phone
-# numbers; they no longer do. Who to contact now comes from each schedule's
-# SUPERVISOR rows, in its spreadsheet, and no spreadsheet is in the
-# repository. The two trees are maintained as copies of each other, so
-# tracking both is what shows them drifting apart. The README describes the
-# template format.
+# The templates, in the repository: one tree, templates/, used by every
+# schedule, with a dynamic and a static subfolder. They were kept local when
+# they named volunteers and held their phone numbers; they no longer do. Who
+# to contact comes from each schedule's SUPERVISOR rows, in its spreadsheet,
+# and no spreadsheet is in the repository. The README describes the template
+# format.
 #
-# These negations are needed because a global *.txt rule would otherwise hide
-# a newly added template from "git add" without saying so; this repository's
-# rules outrank the global ones. The bare template names that used to sit here
-# did the same thing to any new template anywhere, so they are gone.
-!production/**
-!tests/**
-# ...except the Finder's clutter, re-ignored since the lines above undo the
+# This negation is needed because a global *.txt rule would otherwise hide a
+# newly added template from "git add" without saying so; this repository's
+# rules outrank the global ones.
+!templates/**
+# ...except the Finder's clutter, re-ignored since the line above undoes the
 # .DS_Store rules further up.
-production/**/.DS_Store
-tests/**/.DS_Store
+templates/**/.DS_Store
