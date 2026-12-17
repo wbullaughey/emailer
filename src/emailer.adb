@@ -135,15 +135,17 @@ procedure Emailer is
            & " (default 10). Dynamic schedules only: a Static schedule's"
            & " jobs recur weekly, so its notice goes out at DAYS_BEFORE");
       Say ("  SUPERVISOR-1, SUPERVISOR-2, ...  Dynamic only: who is told"
-           & " that nobody is scheduled for that tab, numbered to match the"
-           & " TAB-N rows, with their name in column B and their email"
-           & " address in column C. Without one for a tab, ALERT_EMAIL is"
-           & " told");
+           & " that nobody is scheduled for that tab, and who its templates"
+           & " name as @_supervisor.name_@, @_supervisor.email_@ and"
+           & " @_supervisor.phone_@. Numbered to match the TAB-N rows, with"
+           & " the person in column B, their email address in column C and"
+           & " their phone number in column D; only the address is"
+           & " required. Without one for a tab, ALERT_EMAIL is told");
       Say ("  SUPERVISOR         Static only: the one person told that"
            & " nobody is scheduled, since a Static schedule reads one tab."
-           & " The address alone in column B, or their name in column B"
-           & " and the address in column C. Without it, ALERT_EMAIL is"
-           & " told. Everyone on the schedule is told as well");
+           & " The same three columns as SUPERVISOR-N, which the same code"
+           & " reads. Without it, ALERT_EMAIL is told. Everyone on the"
+           & " schedule is told as well");
       Say ("");
       Say ("The Options tab of the Scheduler sheet, for the whole program:");
       Say ("  TWILIO_SID         Twilio account, with TWILIO_AUTH_TOKEN set");
