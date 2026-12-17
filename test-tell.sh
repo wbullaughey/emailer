@@ -2,9 +2,11 @@
 # email, text or both as each person's Notification Preference asks, then exit.
 # Each person hears once even if they are on several tabs.
 #
-# The message is piped in from templates/dynamic/tell-message.txt: its first line is
-# the subject and the rest is the body, up to a blank line. The path is relative
-# to the project directory, so run this from there.
+# The message is piped in from tell-message.txt, in the project directory: its
+# first line is the subject and the rest is the body, up to a blank line. It
+# sits beside this script rather than under templates/ because the program
+# never reads it -- it is this test's input, not a template the sheets name.
+# The path is relative to the project directory, so run this from there.
 #
 # Anything given to this script is passed on, so ./test-tell.sh --dry-run logs
 # who would be told without telling them. Without that it sends for real.
@@ -64,4 +66,4 @@ export GMAIL_APP_PASSWORD
 
 bin/emailer "https://docs.google.com/spreadsheets/d/1FM9FRnfuiJrEKq30GnlhAC_SNvsqRofR94QwXNUsI6Y/edit?gid=1971351835#gid=1971351835" \
    --tell "$@" \
-   < templates/dynamic/tell-message.txt
+   < tell-message.txt

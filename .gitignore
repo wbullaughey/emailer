@@ -43,6 +43,13 @@ slickedit/*
 # One-off --tell message, kept on the Mac only.
 tell.txt
 
+# The --tell test's input, in the repository. The program never reads this
+# file: test-tell.sh pipes it in as the subject and body --tell would otherwise
+# be typed by hand, so it is the test's fixture rather than a template, which
+# is why it sits here and not under templates/. Negated because the global
+# *.txt rule would otherwise hide it from "git add" without saying so.
+!/tell-message.txt
+
 # The templates, in the repository: one tree, templates/, used by every
 # schedule, with a dynamic and a static subfolder. They were kept local when
 # they named volunteers and held their phone numbers; they no longer do. Who
