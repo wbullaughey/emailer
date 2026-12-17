@@ -89,7 +89,13 @@ procedure Emailer is
            & " and the tab of that name has rows Description and Day, the"
            & " Day being a day of the week");
       Say ("  DAYS_BEFORE        days before each date to send the email"
-           & " (Static: 0 to 6, default 0, the day itself)");
+           & " (Static: 0 to 6). Zero sends no reminder at this lead time");
+      Say ("  HOURS_BEFORE       hours before the event itself to send"
+           & " another, as well as the DAYS_BEFORE one. Zero sends none."
+           & " Needs the event's time: the date cell carries it in a"
+           & " Dynamic schedule, and the job tab's Time row in a Static"
+           & " one. The two are recorded apart, so neither silences the"
+           & " other");
       Say ("  RETURN_ADDRESS     Gmail address the email is sent from");
       Say ("  TEMPLATE_FILE      optional EMAIL_FILE or EMAIL_FILE, TEXT_FILE"
            & ": the templates for tabs that name none");
@@ -245,6 +251,14 @@ procedure Emailer is
    Date_Column    : Ada_Lib.Sheet.Column_Type := 1;
    Job_Column     : Natural := 0;   --  first job column (Static); 0: not given
    Days_Before    : Natural := 0;
+
+   --  The second lead time: hours before the event itself, where
+   --  DAYS_BEFORE counts days before its date. Each reminder is sent when
+   --  its own option is above zero and neither is sent when it is not, so a
+   --  schedule can give an advance notice, a nudge shortly before, or both.
+   --  The hours reminder needs the event's time: the date cell carries it in
+   --  a Dynamic schedule, and the job tab's Time row in a Static one.
+   Hours_Before   : Natural := 0;
    Return_Address : Unbounded_String;
    --  The wording for one kind of message: what the email says, and what
    --  the text says when a separate, shorter template is given for it.
@@ -466,6 +480,11 @@ procedure Emailer is
 
    type Channel_Kind is (By_Email, By_Text);
 
+   --  The two reminders a person can be owed about a date they are down for:
+   --  DAYS_BEFORE days before the date, and HOURS_BEFORE hours before the
+   --  event itself. They are counted and recorded separately.
+   type Reminder_Kind is (Days_Ahead, Hours_Ahead);
+
    --  The row with the headings of a schedule tab's special events, or 0 when
    --  it has none. The people are above it.
    function Events_Row (Data : Ada_Lib.Sheet.Grid_Type) return Natural is
@@ -523,12 +542,15 @@ procedure Emailer is
    From_Option    : Unbounded_String;
 
    --  An option name as written in the sheet, made comparable: capitals,
-   --  with hyphens read as underscores, so "twilio-sid" is TWILIO_SID.
+   --  with hyphens and spaces read as underscores, so "twilio-sid" and
+   --  "hours before" are TWILIO_SID and HOURS_BEFORE. People write these
+   --  rows by hand, and a space reads as a word break exactly as a hyphen
+   --  does, so refusing one and taking the other only looked arbitrary.
    function Option_Key (Name : String) return String is
       Result : String := Ada.Characters.Handling.To_Upper (Name);
    begin
       for C of Result loop
-         if C = '-' then
+         if C = '-' or else C = ' ' then
             C := '_';
          end if;
       end loop;
@@ -645,6 +667,15 @@ procedure Emailer is
             when Constraint_Error =>
                raise Usage_Error with
                  "DAYS_BEFORE must be a whole number of days, not """
+                 & Value & """";
+         end;
+      elsif Name = "HOURS_BEFORE" then
+         begin
+            Hours_Before := Natural'Value (Value);
+         exception
+            when Constraint_Error =>
+               raise Usage_Error with
+                 "HOURS_BEFORE must be a whole number of hours, not """
                  & Value & """";
          end;
       elsif Name = "RETURN_ADDRESS" then
@@ -1125,6 +1156,11 @@ procedure Emailer is
       Row     : Positive;
       Date    : Schedule_Dates.Day_Number;
       Has_Date : Boolean := False;
+      --  The time of day in the same cell as Date, for HOURS_BEFORE. A date
+      --  written without one leaves Has_Time False, and then only the days
+      --  reminder can be sent.
+      Time     : Schedule_Dates.Minute_Number := 0;
+      Has_Time : Boolean := False;
    end record;
 
    package Person_Vectors is new Ada.Containers.Vectors (Positive, Person);
@@ -1473,8 +1509,17 @@ procedure Emailer is
         & Ada.Calendar.Formatting.Image
             (Started, Time_Zone => Ada.Calendar.Time_Zones.UTC_Time_Offset)
         & ASCII.LF
-        & "Reminders go out" & Natural'Image (Days_Before)
-        & " days before each date." & ASCII.LF
+        & "Reminders go out"
+        & (if Days_Before > 0
+           then Natural'Image (Days_Before) & " days before each date"
+           else "")
+        & (if Days_Before > 0 and then Hours_Before > 0 then ", and" else "")
+        & (if Hours_Before > 0
+           then Natural'Image (Hours_Before) & " hours before the event"
+           else "")
+        & (if Days_Before = 0 and then Hours_Before = 0
+           then " at no lead time, so none are sent" else "")
+        & "." & ASCII.LF
         & "Texting: "
         & (if Twilio_Sid /= Null_Unbounded_String
              and then Twilio_Sender /= Null_Unbounded_String
@@ -2396,6 +2441,10 @@ procedure Emailer is
       Tab       : constant String := Tab_Name (Schedule);
       Data      : constant Grid_Type := Read_All (Schedule, Unformatted);
       Today     : constant Schedule_Dates.Day_Number := Schedule_Dates.Today;
+      --  The time of day now, for HOURS_BEFORE: the hours reminder needs
+      --  to know how long it is until the event, not just which day.
+      Now       : constant Schedule_Dates.Minute_Number :=
+        Schedule_Dates.Time_Now;
       People    : Person_Vectors.Vector;
       Taken     : Date_Sets.Set;   --  dates somebody is down for
       Lead      : constant Schedule_Dates.Day_Number :=
@@ -2451,6 +2500,11 @@ procedure Emailer is
                           Trim (Cell (Data, Row, Column));
                         Valid     : Boolean;
                         Date      : Schedule_Dates.Day_Number;
+                        --  The cell the date was read from, which for a
+                        --  ticked checkbox is one further up the column.
+                        Date_Cell : Unbounded_String;
+                        Has_Time  : Boolean;
+                        Time      : Schedule_Dates.Minute_Number;
                         Place     : constant String :=
                           To_Letters (Column)
                           & Trim (Positive'Image (Row));
@@ -2470,9 +2524,10 @@ procedure Emailer is
                            --  above it in the same column.
                            Valid := False;
                            for Above in reverse 1 .. Row - 1 loop
+                              Date_Cell := To_Unbounded_String
+                                (Trim (Cell (Data, Above, Column)));
                               Schedule_Dates.Parse
-                                (Trim (Cell (Data, Above, Column)),
-                                 Valid, Date);
+                                (To_String (Date_Cell), Valid, Date);
                               exit when Valid;
                            end loop;
                            if not Valid then
@@ -2481,6 +2536,7 @@ procedure Emailer is
                         elsif Cell_Text = "FALSE" or else Cell_Text = "" then
                            Valid := False;
                         else
+                           Date_Cell := To_Unbounded_String (Cell_Text);
                            Schedule_Dates.Parse (Cell_Text, Valid, Date);
                            if not Valid then
                               Warn ("""" & Cell_Text
@@ -2494,8 +2550,15 @@ procedure Emailer is
                              and then (not People (Who).Has_Date
                                        or else Date < People (Who).Date)
                            then
+                              --  The same cell holds the time, when it was
+                              --  written with one: a Sheets date carries it
+                              --  as the fraction of its serial number.
+                              Schedule_Dates.Parse_Time
+                                (To_String (Date_Cell), Has_Time, Time);
                               People (Who).Date := Date;
                               People (Who).Has_Date := True;
+                              People (Who).Time := Time;
+                              People (Who).Has_Time := Has_Time;
                            end if;
                         end if;
                      end;
@@ -2505,100 +2568,166 @@ procedure Emailer is
          end;
       end loop;
 
-      --  One email per person, about that date, once it is close enough.
-      --  A dry run pretends each date is close enough, showing the email as
-      --  it will be sent DAYS_BEFORE days ahead (or today, if that is later).
-      for P of People loop
-         declare
-            Send_Day : constant Schedule_Dates.Day_Number :=
-              (if Dry_Run
-               then Schedule_Dates.Day_Number'Max (Today, P.Date - Lead)
-               else Today);
+      --  Each reminder a person is owed about their next date: one
+      --  DAYS_BEFORE days before the date, one HOURS_BEFORE hours before the
+      --  event itself. Each is held under its own key, so the second is not
+      --  taken for a repeat of the first. A dry run pretends both are owed,
+      --  showing each as it will be sent.
+      declare
+         --  Minutes from now until Who's event, when its time is known.
+         function Until_Event (Who : Person) return Integer is
+           (Integer (Who.Date - Today) * 24 * 60
+            + Integer (Who.Time) - Integer (Now));
+
+         --  Whether this reminder is owed. Each is sent only when its own
+         --  option is above zero: the days one while the date is within
+         --  DAYS_BEFORE, the hours one once the event itself is within
+         --  HOURS_BEFORE and has not started. A date written without a time
+         --  can only have the days reminder.
+         function Owed (Who      : Person;
+                        Kind     : Reminder_Kind;
+                        Send_Day : Schedule_Dates.Day_Number) return Boolean
+         is
          begin
-            if P.Has_Date and then P.Date - Send_Day <= Lead then
-               for Channel in Channel_Kind loop
-                  declare
-                     Address : constant String := To_String (P.Address);
-                     Base    : constant String :=
-                       Spreadsheet_Id (Book) & "|" & Tab_Name (Schedule)
-                       & "|" & Ada.Characters.Handling.To_Lower (Address)
-                       & "|" & Schedule_Dates.Iso_Image (P.Date);
-                     About   : constant String :=
-                       Tab & " for " & Schedule_Dates.Iso_Image (P.Date);
-                     Key     : constant String :=
-                       Base & (if Channel = By_Text then "|text" else "");
-                  begin
-                     if not Wants (P, Channel) then
-                        null;
-                     elsif Sent.Contains (Key) then
-                        if Dry_Run and then Channel = By_Email then
-                           Log (Tab & ": already sent to " & Address & " for "
-                                & Schedule_Dates.Long_Image (P.Date));
-                        end if;
-                     else
-                        Send_Reminder (Tab, Messages, P, Channel, P.Date,
-                                       Send_Day);
-                        if not Dry_Run then
-                           Record_Sent (P, Channel, Base, About);
-                        end if;
-                        Sent_Count := Sent_Count + 1;
-                     end if;
-                  exception
-                     when E : Gmail_Smtp.Send_Error
-                            | Twilio_Sms.Sms_Unavailable =>
-                        Failed := Failed + 1;
-                        Log (Tab & ": could not reach " & Address & " (row"
-                             & Positive'Image (P.Row) & "): "
-                             & Exception_Message (E));
-                        Note_Problem (Tab & ": could not reach " & Address
-                                      & " (row" & Positive'Image (P.Row)
-                                      & "): " & Exception_Message (E));
-                     when E : Twilio_Sms.Sms_Error =>
-                        --  The number is no good. Report it, and if the person
-                        --  was not already emailed, send this reminder by
-                        --  email so they still hear about the date.
-                        Failed := Failed + 1;
-                        if Channel = By_Text
-                          and then not Sent.Contains (Base)
-                        then
-                           Log (Tab & ": could not text " & Address & " (row"
-                                & Positive'Image (P.Row)
-                                & "), emailing instead: "
-                                & Exception_Message (E));
-                           Note_Problem (Tab & ": could not text " & Address
-                                         & " (row" & Positive'Image (P.Row)
-                                         & "), emailed instead: "
-                                         & Exception_Message (E));
-                           begin
-                              Send_Reminder (Tab, Messages, P, By_Email,
-                                             P.Date, Send_Day);
-                              if not Dry_Run then
-                                 Record_Sent (P, By_Email, Base, About);
-                              end if;
-                              Sent_Count := Sent_Count + 1;
-                           exception
-                              when F : Gmail_Smtp.Send_Error =>
-                                 Log (Tab & ": the email to " & Address
-                                      & " also failed: "
-                                      & Exception_Message (F));
-                                 Note_Problem (Tab & ": the email to "
-                                               & Address & " also failed: "
-                                               & Exception_Message (F));
-                           end;
-                        else
-                           Log (Tab & ": could not text " & Address & " (row"
-                                & Positive'Image (P.Row) & "): "
-                                & Exception_Message (E));
-                           Note_Problem (Tab & ": could not text " & Address
-                                         & " (row" & Positive'Image (P.Row)
-                                         & "): " & Exception_Message (E));
-                        end if;
-                  end;
-               end loop;
-               Sent.Write_Held;
+            if not Who.Has_Date then
+               return False;
             end if;
-         end;
-      end loop;
+            case Kind is
+               when Days_Ahead =>
+                  return Days_Before > 0
+                    and then Who.Date - Send_Day <= Lead;
+               when Hours_Ahead =>
+                  return Hours_Before > 0 and then Who.Has_Time
+                    and then (Dry_Run
+                              or else (Until_Event (Who) >= 0
+                                       and then Until_Event (Who)
+                                                <= Hours_Before * 60));
+            end case;
+         end Owed;
+
+         procedure Remind (Who : Person; Kind : Reminder_Kind) is
+            --  A dry run shows the days reminder as it will go out, at the
+            --  lead time or today if that is later, and the hours reminder
+            --  as it will go out, on the day of the event itself.
+            Send_Day : constant Schedule_Dates.Day_Number :=
+              (if not Dry_Run then Today
+               elsif Kind = Hours_Ahead then Who.Date
+               else Schedule_Dates.Day_Number'Max (Today, Who.Date - Lead));
+         begin
+            --  Said once per person per date: HOURS_BEFORE is set, but this
+            --  date was written without a time, so there is nothing to count
+            --  back from. A Static schedule refuses to start in the same
+            --  case, its times being one row per job rather than one cell
+            --  per date; here it is a cell to fix, not a setup to reject.
+            if Kind = Hours_Ahead and then Hours_Before > 0
+              and then Who.Has_Date and then not Who.Has_Time
+            then
+               declare
+                  Note : constant String :=
+                    Tab & ": " & To_String (Who.Address) & ": "
+                    & Schedule_Dates.Iso_Image (Who.Date)
+                    & " has no time of day, so only the reminder"
+                    & Natural'Image (Days_Before)
+                    & " days ahead is sent";
+               begin
+                  if not Warned.Contains (Note) then
+                     Warned.Include (Note);
+                     Log (Note);
+                  end if;
+               end;
+            end if;
+            if not Owed (Who, Kind, Send_Day) then
+               return;
+            end if;
+            for Channel in Channel_Kind loop
+               declare
+                  Address : constant String := To_String (Who.Address);
+                  Base    : constant String :=
+                    Spreadsheet_Id (Book) & "|" & Tab_Name (Schedule)
+                    & "|" & Ada.Characters.Handling.To_Lower (Address)
+                       & "|" & Schedule_Dates.Iso_Image (Who.Date)
+                       & (if Kind = Hours_Ahead then "|hours" else "");
+                  About   : constant String :=
+                    Tab & " for " & Schedule_Dates.Iso_Image (Who.Date);
+                  Key     : constant String :=
+                    Base & (if Channel = By_Text then "|text" else "");
+               begin
+                  if not Wants (Who, Channel) then
+                     null;
+                  elsif Sent.Contains (Key) then
+                     if Dry_Run and then Channel = By_Email then
+                        Log (Tab & ": already sent to " & Address & " for "
+                             & Schedule_Dates.Long_Image (Who.Date));
+                     end if;
+                  else
+                     Send_Reminder (Tab, Messages, Who, Channel, Who.Date,
+                                    Send_Day);
+                     if not Dry_Run then
+                        Record_Sent (Who, Channel, Base, About);
+                     end if;
+                     Sent_Count := Sent_Count + 1;
+                  end if;
+               exception
+                  when E : Gmail_Smtp.Send_Error
+                         | Twilio_Sms.Sms_Unavailable =>
+                     Failed := Failed + 1;
+                     Log (Tab & ": could not reach " & Address & " (row"
+                          & Positive'Image (Who.Row) & "): "
+                          & Exception_Message (E));
+                     Note_Problem (Tab & ": could not reach " & Address
+                                   & " (row" & Positive'Image (Who.Row)
+                                   & "): " & Exception_Message (E));
+                  when E : Twilio_Sms.Sms_Error =>
+                     --  The number is no good. Report it, and if the person
+                     --  was not already emailed, send this reminder by
+                     --  email so they still hear about the date.
+                     Failed := Failed + 1;
+                     if Channel = By_Text
+                       and then not Sent.Contains (Base)
+                     then
+                        Log (Tab & ": could not text " & Address & " (row"
+                             & Positive'Image (Who.Row)
+                             & "), emailing instead: "
+                             & Exception_Message (E));
+                        Note_Problem (Tab & ": could not text " & Address
+                                      & " (row" & Positive'Image (Who.Row)
+                                      & "), emailed instead: "
+                                      & Exception_Message (E));
+                        begin
+                           Send_Reminder (Tab, Messages, Who, By_Email,
+                                          Who.Date, Send_Day);
+                           if not Dry_Run then
+                              Record_Sent (Who, By_Email, Base, About);
+                           end if;
+                           Sent_Count := Sent_Count + 1;
+                        exception
+                           when F : Gmail_Smtp.Send_Error =>
+                              Log (Tab & ": the email to " & Address
+                                   & " also failed: "
+                                   & Exception_Message (F));
+                              Note_Problem (Tab & ": the email to "
+                                            & Address & " also failed: "
+                                            & Exception_Message (F));
+                        end;
+                     else
+                        Log (Tab & ": could not text " & Address & " (row"
+                             & Positive'Image (Who.Row) & "): "
+                             & Exception_Message (E));
+                        Note_Problem (Tab & ": could not text " & Address
+                                      & " (row" & Positive'Image (Who.Row)
+                                      & "): " & Exception_Message (E));
+                     end if;
+               end;
+            end loop;
+            Sent.Write_Held;
+         end Remind;
+      begin
+         for Who of People loop
+            for Kind in Reminder_Kind loop
+               Remind (Who, Kind);
+            end loop;
+         end loop;
+      end;
 
       --  Nobody signed up for the tab's next date: warn everyone on the tab
       --  early (UNASSIGNED_EARLY_EMAIL), and at the reminders' own lead time
@@ -2784,7 +2913,12 @@ procedure Emailer is
                         Consented => True,
                         Row       => 1,
                         Date      => Next_Date,
-                        Has_Date  => True);
+                        Has_Date  => True,
+                        --  Nobody is down for this date, so there is no
+                        --  hours reminder to send about it; this notice
+                        --  goes out at the days lead time only.
+                        Time      => 0,
+                        Has_Time  => False);
                      Need_Email : constant Boolean :=
                        To_Address /= Null_Unbounded_String
                        and then not Sent.Contains (Base);
@@ -2896,6 +3030,10 @@ procedure Emailer is
       Tab    : constant String := Tab_Name (Schedule);
       Data   : constant Grid_Type := Read_All (Schedule, Unformatted);
       Today  : constant Schedule_Dates.Day_Number := Schedule_Dates.Today;
+      --  The time of day now, for HOURS_BEFORE: a job's reminder needs to
+      --  know how long it is until the job, not just which day it falls on.
+      Now    : constant Schedule_Dates.Minute_Number :=
+        Schedule_Dates.Time_Now;
       People : Person_Vectors.Vector;
       Widest : Natural := 0;
       Shown  : Text_Sets.Set;   --  keys a dry run has shown this check
@@ -2936,13 +3074,17 @@ procedure Emailer is
          Date             : Schedule_Dates.Day_Number;
          Ahead            : Integer;
          Key              : String;
-         Note             : String := "")
+         Note             : String := "";
+         --  The HOURS_BEFORE reminder rather than the DAYS_BEFORE one. The
+         --  caller decides when that one is owed, having the job's time, so
+         --  the day check below does not apply to it.
+         Hours            : Boolean := False)
       is
          Send_Day : constant Schedule_Dates.Day_Number :=
-           (if Dry_Run
-            then Schedule_Dates.Day_Number'Max
-                   (Today, Date - Schedule_Dates.Day_Number (Ahead))
-            else Today);
+           (if not Dry_Run then Today
+            elsif Hours then Date
+            else Schedule_Dates.Day_Number'Max
+                   (Today, Date - Schedule_Dates.Day_Number (Ahead)));
          Days     : constant Integer := Integer (Date - Send_Day);
 
          --  The same Key is used every week. A message sent since this day
@@ -2983,7 +3125,7 @@ procedure Emailer is
             end if;
          end Send;
       begin
-         if Days > Ahead then
+         if not Hours and then Days > Ahead then
             return;
          end if;
          for Channel in Channel_Kind loop
@@ -3085,6 +3227,11 @@ procedure Emailer is
          Details     : constant Grid_Type := Read_All (Job_Tab, Formatted);
          Description : Unbounded_String;
          Day_Text    : Unbounded_String;
+         --  The Time row, for HOURS_BEFORE. A job tab without one can only
+         --  have the days reminder, the hour of its job being unknown.
+         Time_Text   : Unbounded_String;
+         Has_Time    : Boolean;
+         Time        : Schedule_Dates.Minute_Number;
          Valid       : Boolean;
          Day         : Schedule_Dates.Weekday_Number;
          Taken       : Boolean := False;
@@ -3100,6 +3247,8 @@ procedure Emailer is
                   Description := Value;
                elsif Label = "day" then
                   Day_Text := Value;
+               elsif Label = "time" then
+                  Time_Text := Value;
                end if;
             end;
          end loop;
@@ -3111,18 +3260,51 @@ procedure Emailer is
             return;
          end if;
 
+         Schedule_Dates.Parse_Time (To_String (Time_Text), Has_Time, Time);
+         if Time_Text /= Null_Unbounded_String and then not Has_Time then
+            Fail ("the """ & Job & """ tab needs a time in its Time row, not"
+                  & " """ & To_String (Time_Text) & """");
+            return;
+         elsif Hours_Before > 0 and then not Has_Time then
+            Fail ("HOURS_BEFORE is set, so the """ & Job & """ tab needs a"
+                  & " Time row saying when the job starts");
+            return;
+         end if;
+
          declare
             Date    : constant Schedule_Dates.Day_Number :=
               Schedule_Dates.Next_Weekday (Day, From => Today);
             Key_End : constant String := "|" & Job;
+            --  Minutes from now until this job starts, for HOURS_BEFORE.
+            Until_Job : constant Integer :=
+              (if Has_Time
+               then Integer (Date - Today) * 24 * 60
+                    + Integer (Time) - Integer (Now)
+               else 0);
+            --  Owed once the job itself is within HOURS_BEFORE and has not
+            --  started. A dry run shows it as it will be sent.
+            Hours_Owed : constant Boolean :=
+              Hours_Before > 0 and then Has_Time
+              and then (Dry_Run
+                        or else (Until_Job >= 0
+                                 and then Until_Job <= Hours_Before * 60));
          begin
             for P of People loop
                if Trim (Cell (Data, P.Row, Column)) = "TRUE" then
                   Taken := True;
-                  Deliver
-                    (P, Messages, Job, To_String (Description), Date,
-                     Ahead => Days_Before,
-                     Key   => Person_Key (P) & Key_End);
+                  if Days_Before > 0 then
+                     Deliver
+                       (P, Messages, Job, To_String (Description), Date,
+                        Ahead => Days_Before,
+                        Key   => Person_Key (P) & Key_End);
+                  end if;
+                  if Hours_Owed then
+                     Deliver
+                       (P, Messages, Job, To_String (Description), Date,
+                        Ahead => Days_Before,
+                        Key   => Person_Key (P) & Key_End & "|hours",
+                        Hours => True);
+                  end if;
                end if;
             end loop;
             if not Taken then
@@ -3209,6 +3391,7 @@ procedure Emailer is
       Date_Column     : Ada_Lib.Sheet.Column_Type;
       Job_Column      : Natural;
       Days_Before     : Natural;
+      Hours_Before    : Natural;
       Return_Address  : Unbounded_String;
       Template        : Message_Set;
       Number_Tabs     : Natural;
@@ -3257,6 +3440,7 @@ procedure Emailer is
       Target.Date_Column := Date_Column;
       Target.Job_Column := Job_Column;
       Target.Days_Before := Days_Before;
+      Target.Hours_Before := Hours_Before;
       Target.Return_Address := Return_Address;
       Target.Template := Template;
       Target.Number_Tabs := Number_Tabs;
@@ -3301,6 +3485,7 @@ procedure Emailer is
       Date_Column := Source.Date_Column;
       Job_Column := Source.Job_Column;
       Days_Before := Source.Days_Before;
+      Hours_Before := Source.Hours_Before;
       Return_Address := Source.Return_Address;
       Template := Source.Template;
       Number_Tabs := Source.Number_Tabs;

@@ -27,16 +27,19 @@ export GMAIL_APP_PASSWORD='abcd efgh ijkl mnop'
   skipped automatically.
 - Every cell from FIRST_DATE_COLUMN rightward is either a date or a
   checkbox. A date can be a real date cell, or text like `2026-09-20` or
-  `9/20/2026`. A ticked checkbox means the person is scheduled for the
-  nearest date above it in that column, such as a row of dates across the
-  top. Unticked boxes and empty cells are ignored. Any other cell is
+  `9/20/2026`. It can carry the event's time as well, as `12/13/2026 9:30`,
+  which `HOURS_BEFORE` needs and everything else ignores. A ticked checkbox
+  means the person is scheduled for the nearest date above it in that
+  column, such as a row of dates across the top, and takes that cell's time
+  with it. Unticked boxes and empty cells are ignored. Any other cell is
   logged once and ignored.
-- Each person (one email address, even if it's on several rows) gets
-  **one** email, about their **next upcoming date**. Past dates are
-  skipped. So is anything after the next date. The email goes out once
-  that date is DAYS_BEFORE days away or closer; if the program was down
-  that day, it catches up. After that date passes, the person's following
-  date becomes the next one.
+- Each person (one email address, even if it's on several rows) is told
+  about their **next upcoming date**. Past dates are skipped. So is anything
+  after the next date. The email goes out once that date is DAYS_BEFORE days
+  away or closer; if the program was down that day, it catches up. With
+  HOURS_BEFORE set they are told again that many hours before the event
+  itself, which needs the date cell to carry a time. After that date passes,
+  the person's following date becomes the next one.
 - Sent reminders are recorded in `~/.emailer/sent.log`, so restarts don't
   resend them. Each line has the date and time it was sent, the person's name,
   a description, and the record the program itself reads. A message sent by
@@ -50,6 +53,7 @@ Who hears about a date, in order:
 |---|---|---|
 | DAYS days ahead (`UNASSIGNED_EARLY_DAYS`, `UNASSIGNED_EARLY_EMAIL`) | everyone on the tab | no box ticked for that date |
 | DAYS_BEFORE days ahead | the people with a box ticked | one email each |
+| HOURS_BEFORE hours before the event | the same people | a second message, nearer the time |
 | DAYS_BEFORE days ahead (`UNASSIGNED_EMAIL`) | the alert recipients (`--alert-email`, `--alert-text`), or the first person on the tab if neither is set | still no box ticked |
 
 ## Special events
@@ -86,12 +90,15 @@ for each job instead of a column for each date. Jobs repeat every week.
   separate people. A ticked checkbox gives that person the column's job.
 - A job column is headed by the job's name, and there is a tab of that name
   of name and value pairs, the name in column A and the value in column B:
-  `Description`, and `Day`, a day of the week such as `Saturday`. Row 1 can be
-  column headings. The description also appears in the sent log.
+  `Description`, `Day`, a day of the week such as `Saturday`, and `Time`, when
+  the job starts. Row 1 can be column headings. The description also appears
+  in the sent log. `Time` is needed only for `HOURS_BEFORE`, and a schedule
+  that sets it refuses to start on a job tab without one.
 - Everyone ticked for a job gets one message a week for it, `DAYS_BEFORE` days
-  ahead of that day: 0 to 6, and 0, the day itself, if not given. Somebody
-  ticked after the message time hears at the next check, up to the end of the
-  day.
+  ahead of that day: 0 to 6. Somebody ticked after the message time hears at
+  the next check, up to the end of the day. With `HOURS_BEFORE` set they get a
+  second message that many hours before the job's `Time`, counted and recorded
+  apart from the first.
 - The sent log has no job date. A message counts as sent for this week's job
   when its line's time is no more than 6 days before the job's day. So if a
   job's day is changed after its messages went out, they are not sent again
@@ -226,6 +233,8 @@ option with several values has one in each of columns B, C and D:
 
 | option | |
 |---|---|
+| `DAYS_BEFORE` (Options tab) | days before the date to send a reminder (a Static schedule: 0 to 6). Zero sends no reminder at this lead time |
+| `HOURS_BEFORE` (Options tab) | hours before the event itself to send another reminder, as well as the `DAYS_BEFORE` one; zero sends none. It needs to know when the event starts: in a Dynamic schedule the date cell carries the time (`12/13/2026 9:30`), and in a Static one the job tab's `Time` row does. The two reminders are recorded under separate keys, so neither counts as a repeat of the other and neither silences it. A date written without a time gets the `DAYS_BEFORE` reminder only |
 | `FOLDER` (Scheduler Options tab) | where the message files are: `templates`, whose `dynamic` and `static` subfolders hold the templates for each kind of schedule. One tree serves every schedule, test and live alike |
 | `--tab=NAME` | a tab to watch; repeat it for several tabs. Without it, the tab named by the URL is used |
 | `--tab=NAME:FILE` | the same, but that tab uses its own template file |
