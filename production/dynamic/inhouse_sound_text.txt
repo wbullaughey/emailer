@@ -1,0 +1,1 @@
+In house sound @_short_@: you are scheduled. Can't make it? Text @_supervisor.name_@ @_supervisor.phone_@. Reply STOP to stop texts.

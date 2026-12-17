@@ -1,0 +1,10 @@
+Subject: Sunday Streaming Sound on @_date_@
+
+@_name_@,
+
+You are scheduled on @_date_@.
+
+If you are unable to do it on @_date_@ please text @_supervisor.name_@ at @_supervisor.phone_@.
+
+Thanks much,
+@_supervisor.name_@

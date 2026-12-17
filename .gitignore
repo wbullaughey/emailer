@@ -43,25 +43,21 @@ slickedit/*
 # One-off --tell message, kept on the Mac only.
 tell.txt
 
-# Templates naming volunteers' phone numbers - kept on the Mac only.
-# The README describes the template format. production/ holds the live
-# templates (dynamic/ and static/ subfolders); keep the whole tree local.
-/production/
-camera_message.txt
-camera_text.txt
-inhouse_message.txt
-inhouse_sound_message.txt
-inhouse_sound_text.txt
-streaming_message.txt
-streaming_sound_message.txt
-streaming_sound_text.txt
-
-# Everything under tests/ belongs in the repository. These templates name no
-# volunteer and hold no phone number or address, so there is nothing to keep
-# local, and the bare names above -- plus a global *.txt rule -- would
-# otherwise hide a newly added one from "git add" without saying so. This
-# repository's rules outrank the global ones, and it comes after those names,
-# so it wins. production/ stays out, by its own rule above.
+# The templates all belong in the repository, production/ as well as tests/.
+# They were kept local when they named volunteers and held their phone
+# numbers; they no longer do. Who to contact now comes from each schedule's
+# SUPERVISOR rows, in its spreadsheet, and no spreadsheet is in the
+# repository. The two trees are maintained as copies of each other, so
+# tracking both is what shows them drifting apart. The README describes the
+# template format.
+#
+# These negations are needed because a global *.txt rule would otherwise hide
+# a newly added template from "git add" without saying so; this repository's
+# rules outrank the global ones. The bare template names that used to sit here
+# did the same thing to any new template anywhere, so they are gone.
+!production/**
 !tests/**
-# ...except the Finder's clutter.
+# ...except the Finder's clutter, re-ignored since the lines above undo the
+# .DS_Store rules further up.
+production/**/.DS_Store
 tests/**/.DS_Store
