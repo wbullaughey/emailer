@@ -21,6 +21,7 @@ with Ada.Containers.Indefinite_Ordered_Maps;
 with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Containers.Ordered_Sets;
 with Ada.Containers.Vectors;
+with Ada.Directories;
 with Ada.Environment_Variables;
 with Ada.Exceptions;
 with Ada.Strings.Fixed;
@@ -66,8 +67,9 @@ procedure Emailer is
       Say ("A schedule tab can have a second table below the people, for"
            & " special events. It starts with a row whose first column says"
            & " Special Events and which has the headings Description, Date,"
-           & " Time and Person, a name from the tab. Events are erased once"
-           & " they are over.");
+           & " Time and Person (or Name), a name from the tab. A row is"
+           & " deleted once its last reminder has gone out, or once the"
+           & " event is over.");
       Say ("");
       Say ("Settings are rows of an Options tab: column A the option name"
            & " and column B its value. Options with several values have the"
@@ -270,7 +272,13 @@ procedure Emailer is
 
    type Tab_Setting is record
       Name       : Unbounded_String;
+      --  The wording of the two reminders: Template is the one sent
+      --  DAYS_BEFORE the date, Template_On_Day the one sent HOURS_BEFORE the
+      --  event. They come from four files of fixed name in the schedule's
+      --  own folder, so the tab's name is no longer part of a template file
+      --  name and every tab of one schedule is worded alike.
       Template   : Message_Set;
+      Template_On_Day : Message_Set;
       --  The SUPERVISOR_N row for this tab: who is told that nobody is
       --  scheduled for it, their name, address and phone number. An empty
       --  address falls back to the alert address, which is where these
@@ -306,16 +314,34 @@ procedure Emailer is
    --  or "static". Set by Read_Schedules.
    Mode_Folder    : Unbounded_String;
 
-   --  The full path of a message file named in a schedule's options:
-   --  FOLDER/dynamic/FILE or FOLDER/static/FILE.
+   --  The full path of a message file named in a schedule's options. Each
+   --  schedule has its own folder, under its mode and named by its Name cell
+   --  on the Schedules tab, and a file it does not hold falls back to the one
+   --  beside that folder, which every schedule of the same mode shares:
+   --  FOLDER/dynamic/Streaming/FILE, or FOLDER/dynamic/FILE when the first
+   --  is not there. So a schedule carries only the wording that differs from
+   --  the common one, and a blank Name cell has nothing but the common one.
    function Message_Path (File : String) return String is
+      Shared : constant String :=
+        To_String (Folder) & "/" & To_String (Mode_Folder) & "/" & File;
    begin
       if Folder = Null_Unbounded_String then
          raise Usage_Error with
            "the Scheduler sheet's Options tab needs a FOLDER row saying"
            & " where message files such as " & File & " are";
       end if;
-      return To_String (Folder) & "/" & To_String (Mode_Folder) & "/" & File;
+      if Schedule_Name /= Null_Unbounded_String then
+         declare
+            Own : constant String :=
+              To_String (Folder) & "/" & To_String (Mode_Folder) & "/"
+              & To_String (Schedule_Name) & "/" & File;
+         begin
+            if Ada.Directories.Exists (Own) then
+               return Own;
+            end if;
+         end;
+      end if;
+      return Shared;
    end Message_Path;
 
    --  The templates named by an option's fields: the email template alone,
@@ -335,13 +361,11 @@ procedure Emailer is
    Template       : Message_Set :=
      (Email_Text => Reminder_Text.Default_Template, others => <>);
 
-   --  Each tab watched, with the template files its reminders use. Empty
-   --  file names mean the default Template.
+   --  Each tab watched. A tab row names the tab and nothing else: its
+   --  reminders come from the schedule's template folder.
    type Tab_Spec is record
       Number     : Positive;   --  the N of its TAB_N row
       Name       : Unbounded_String;
-      Email_File : Unbounded_String;
-      Text_File  : Unbounded_String;
    end record;
 
    --  A SUPERVISOR_N row: who hears that nobody is scheduled for tab N.
@@ -362,6 +386,14 @@ procedure Emailer is
    Number_Tabs : Natural := 0;          --  NUMBER_TABS; 0 when not given
    Tab_Specs : Spec_Vectors.Vector;   --  from the TAB_N rows of the sheet
    Supervisor_Specs : Supervisor_Vectors.Vector;   --  the SUPERVISOR_N rows
+
+   --  A schedule that watches one tab names it with a bare TAB row and its
+   --  supervisor with a bare SUPERVISOR row, instead of numbering them.
+   --  Both are stored as the first tab's, so the rest of the program needs
+   --  no special case; these say the unnumbered row was the one given, so
+   --  mixing the two spellings can be reported.
+   Single_Tab        : Boolean := False;   --  a bare TAB row was given
+   Single_Supervisor : Boolean := False;   --  a bare SUPERVISOR row was given
    Tabs      : Tab_Vectors.Vector;
 
    --  Message sent to the alert recipients -- or the first person on the tab
@@ -484,6 +516,33 @@ procedure Emailer is
    --  DAYS_BEFORE days before the date, and HOURS_BEFORE hours before the
    --  event itself. They are counted and recorded separately.
    type Reminder_Kind is (Days_Ahead, Hours_Ahead);
+
+   --  The wording of one reminder, from files of fixed name:
+   --  message_day_of.txt and text_day_of.txt for the days reminder,
+   --  message_on_day.txt and text_on_day.txt for the hours one. Message_Path
+   --  looks in the schedule's own folder first and falls back to the shared
+   --  one, so a schedule carries only what differs. The tab's name is no
+   --  longer part of these names, so a template says @_tab_@ or @_job_@
+   --  where it used to spell the tab out. Without the files the built-in
+   --  wording is used, as it was before any were given.
+   function Reminder_Set
+     (Kind : Reminder_Kind; Built_In : Message_Set) return Message_Set
+   is
+      Suffix : constant String :=
+        (if Kind = Days_Ahead then "_day_of" else "_on_day");
+      Email  : constant String := "message" & Suffix & ".txt";
+      Text   : constant String := "text" & Suffix & ".txt";
+   begin
+      if not Ada.Directories.Exists (Message_Path (Email)) then
+         return Built_In;
+      elsif not Ada.Directories.Exists (Message_Path (Text)) then
+         --  An email template with no text one: texts use its body, which is
+         --  what Messages_From does for a tab that named only the one file.
+         return (Email_Text => Reminder_Text.Load (Message_Path (Email)),
+                 others     => <>);
+      end if;
+      return Messages_From (Email, Text);
+   end Reminder_Set;
 
    --  The row with the headings of a schedule tab's special events, or 0 when
    --  it has none. The people are above it.
@@ -625,6 +684,23 @@ procedure Emailer is
       and then (for all C of Name (Name'First + 11 .. Name'Last) =>
                   C in '0' .. '9'));
 
+   --  A tab row names the tab in column B and nothing else. Columns C and D
+   --  once named template files for that tab alone; nothing has read them
+   --  for some time, so a sheet that still fills them is asking for
+   --  something the program does not do, and says so rather than going
+   --  quiet about it.
+   procedure Reject_Tab_Files (Name : String; Values : Option_Values) is
+   begin
+      if Trim (To_String (Values (2))) /= ""
+        or else Trim (To_String (Values (3))) /= ""
+      then
+         raise Usage_Error with
+           Name & " names the tab and nothing else, so columns C and D must"
+           & " be empty. A tab's reminders come from the schedule's template"
+           & " folder, not from files named here";
+      end if;
+   end Reject_Tab_Files;
+
    --  Apply one option row from an Options tab: column A names the option
    --  (see Option_Key) and Values are the columns after it. A row with a
    --  blank first value is ignored. Global says whether the row is on the
@@ -636,7 +712,7 @@ procedure Emailer is
    begin
       if Value = "" then
          return;
-      elsif (Name = "TEMPLATE_FILE" or else Is_Tab_Option (Name))
+      elsif Name = "TEMPLATE_FILE"
         and then Ada.Strings.Fixed.Index (Value, ":") /= 0
       then
          raise Usage_Error with
@@ -685,6 +761,12 @@ procedure Emailer is
       elsif Name = "NUMBER_TABS" then
          begin
             Number_Tabs := Positive'Value (Value);
+            if Single_Tab and then Number_Tabs /= 1 then
+               raise Usage_Error with
+                 "TAB names the only tab, so NUMBER-TABS cannot be"
+                 & Number_Tabs'Image & "; number the tabs TAB-1, TAB-2 and"
+                 & " so on instead";
+            end if;
          exception
             when Constraint_Error =>
                raise Usage_Error with
@@ -692,15 +774,35 @@ procedure Emailer is
                  & Value & """";
          end;
       elsif Name = "TAB" then
-         raise Usage_Error with
-           "TAB rows are now numbered: use TAB-1, TAB-2 and so on, with"
-           & " NUMBER-TABS saying how many";
+         --  The only tab, as SUPERVISOR names the only supervisor. Several
+         --  tabs are numbered: TAB-1, TAB-2 and so on, with NUMBER-TABS
+         --  saying how many.
+         if Single_Tab then
+            raise Usage_Error with "TAB is given more than once";
+         elsif not Tab_Specs.Is_Empty then
+            raise Usage_Error with
+              "TAB names the only tab, so it cannot be mixed with TAB-1,"
+              & " TAB-2 and so on";
+         elsif Number_Tabs > 1 then
+            raise Usage_Error with
+              "TAB names the only tab, but NUMBER-TABS is" & Number_Tabs'Image
+              & "; number the tabs TAB-1, TAB-2 and so on instead";
+         end if;
+         Reject_Tab_Files (Name, Values);
+         Single_Tab := True;
+         Number_Tabs := 1;
+         Tab_Specs.Append
+           (Tab_Spec'(Number => 1, Name => To_Unbounded_String (Value)));
       elsif Is_Supervisor_Option (Name) then
          if Mode_Folder = "static" then
             raise Usage_Error with
               Name & " is for a Dynamic schedule, which numbers its tabs. A"
               & " Static schedule reads one tab, so it has a single"
               & " SUPERVISOR row";
+         elsif Single_Supervisor then
+            raise Usage_Error with
+              Name & " cannot be mixed with SUPERVISOR, which names the only"
+              & " supervisor";
          end if;
          declare
             Number  : constant Natural :=
@@ -728,16 +830,18 @@ procedure Emailer is
             Number : constant Natural :=
               Natural'Value (Name (Name'First + 4 .. Name'Last));
          begin
-            if Number = 0 then
+            if Single_Tab then
+               raise Usage_Error with
+                 Name & " cannot be mixed with TAB, which names the only tab";
+            elsif Number = 0 then
                raise Usage_Error with "tabs are numbered from TAB-1";
             elsif (for some Spec of Tab_Specs => Spec.Number = Number) then
                raise Usage_Error with Name & " is given more than once";
             end if;
+            Reject_Tab_Files (Name, Values);
             Tab_Specs.Append
-              (Tab_Spec'(Number     => Number,
-                         Name       => To_Unbounded_String (Value),
-                         Email_File => Trim (Values (2), Ada.Strings.Both),
-                         Text_File  => Trim (Values (3), Ada.Strings.Both)));
+              (Tab_Spec'(Number => Number,
+                         Name   => To_Unbounded_String (Value)));
          end;
       elsif Name = "PHONE_COLUMN" then
          Phone_Column := Sheet_Columns.To_Column (Value);
@@ -770,26 +874,26 @@ procedure Emailer is
             Alert_Phone := To_Unbounded_String (Number);
          end;
       elsif Name = "SUPERVISOR" then
-         --  A Static schedule reads one tab, so it has one supervisor and
-         --  this row names them. A Dynamic schedule watches several tabs
-         --  and numbers them instead.
-         if Mode_Folder /= "static" then
-            raise Usage_Error with
-              "SUPERVISOR is for a Static schedule. A Dynamic schedule uses"
-              & " SUPERVISOR-1, SUPERVISOR-2 and so on, one for each tab";
-         end if;
+         --  The only supervisor, for a schedule that watches one tab: every
+         --  Static schedule, and a Dynamic one whose Options tab names its
+         --  single tab with a bare TAB row. A schedule that watches several
+         --  tabs numbers them: SUPERVISOR-1, SUPERVISOR-2 and so on.
          declare
             Who     : Unbounded_String;
             Address : Unbounded_String;
             Phone   : Unbounded_String;
          begin
-            if not Supervisor_Specs.Is_Empty then
+            if Single_Supervisor then
                raise Usage_Error with "SUPERVISOR is given more than once";
+            elsif not Supervisor_Specs.Is_Empty then
+               raise Usage_Error with
+                 "SUPERVISOR names the only supervisor, so it cannot be"
+                 & " mixed with SUPERVISOR-1, SUPERVISOR-2 and so on";
             end if;
+            Single_Supervisor := True;
             Split_Supervisor (Name, Values, Who, Address, Phone);
-            --  Stored as the first tab's, which for a Static schedule is
-            --  the only tab, so the rest of the program needs no special
-            --  case.
+            --  Stored as the first tab's, which is the only tab here, so
+            --  the rest of the program needs no special case.
             Supervisor_Specs.Append
               (Supervisor_Spec'(Number  => 1,
                                 Name    => Who,
@@ -967,6 +1071,10 @@ procedure Emailer is
    --  Check the settings just read for one schedule, and turn its TAB_N
    --  rows into the tabs to watch.
    procedure Finish_Schedule_Settings (Mode : Schedule_Mode) is
+      --  One pair of reminders for the whole schedule. The TAB-N rows' own
+      --  template columns are no longer read: the files are found by name.
+      Day_Of : constant Message_Set := Reminder_Set (Days_Ahead, Template);
+      On_Day : constant Message_Set := Reminder_Set (Hours_Ahead, Template);
    begin
       --  FROM replaces the sheet's return address for one-off --tell runs.
       if Tell and then From_Option /= Null_Unbounded_String then
@@ -990,12 +1098,19 @@ procedure Emailer is
          end if;
       end if;
 
+      if Days_Before = 0 and then Hours_Before = 0 then
+         raise Usage_Error with
+           "DAYS_BEFORE and HOURS_BEFORE are both zero, so no reminder would"
+           & " ever be sent: give at least one of them";
+      end if;
+
       if Mode = Static and then Number_Tabs = 0 and then Tab_Specs.Is_Empty
       then
          --  No tabs named: watch the one called Schedule.
          Tabs.Append (Tab_Setting'(Name       =>
                                      To_Unbounded_String ("Schedule"),
-                                   Template   => Template,
+                                   Template   => Day_Of,
+                                   Template_On_Day => On_Day,
                                    Supervisor => Null_Unbounded_String,
                                    Supervisor_Name =>
                                      Null_Unbounded_String,
@@ -1025,11 +1140,8 @@ procedure Emailer is
                   Tabs.Append
                     (Tab_Setting'
                        (Name       => Spec.Name,
-                        Template   =>
-                          (if Spec.Email_File = Null_Unbounded_String
-                           then Template
-                           else Messages_From (To_String (Spec.Email_File),
-                                               To_String (Spec.Text_File))),
+                        Template   => Day_Of,
+                        Template_On_Day => On_Day,
                         Supervisor => Null_Unbounded_String,
                         Supervisor_Name => Null_Unbounded_String,
                         Supervisor_Phone => Null_Unbounded_String));
@@ -1517,8 +1629,6 @@ procedure Emailer is
         & (if Hours_Before > 0
            then Natural'Image (Hours_Before) & " hours before the event"
            else "")
-        & (if Days_Before = 0 and then Hours_Before = 0
-           then " at no lead time, so none are sent" else "")
         & "." & ASCII.LF
         & "Texting: "
         & (if Twilio_Sid /= Null_Unbounded_String
@@ -2110,17 +2220,27 @@ procedure Emailer is
          Note_Problem (Tab & ": " & Message);
       end Fail;
 
-      function Heading_Column (Heading : String) return Natural is
+      --  The column headed Heading, or Also where a sheet uses that name for
+      --  it instead: the column naming who is scheduled has been headed both
+      --  Person and Name, Name being what the people above it are headed by.
+      function Heading_Column
+        (Heading : String; Also : String := "") return Natural is
       begin
          for Column in 1 .. Column_Count (Data, Headings) loop
-            if Ada.Characters.Handling.To_Lower
-                 (Trim (Cell (Data, Headings, Column))) = Heading
-            then
-               return Column;
-            end if;
+            declare
+               Found : constant String := Ada.Characters.Handling.To_Lower
+                 (Trim (Cell (Data, Headings, Column)));
+            begin
+               if Found = Heading
+                 or else (Also /= "" and then Found = Also)
+               then
+                  return Column;
+               end if;
+            end;
          end loop;
-         Complain ("there is no column headed " & Heading & " in row"
-                   & Headings'Image);
+         Complain ("there is no column headed " & Heading
+                   & (if Also = "" then "" else " or " & Also)
+                   & " in row" & Headings'Image);
          return 0;
       end Heading_Column;
 
@@ -2162,6 +2282,19 @@ procedure Emailer is
 
       Description_At, Date_At, Time_At, Person_At : Natural;
 
+      --  Rows that have left the schedule: an event that is over, or one
+      --  whose last reminder has gone out. They are deleted after the pass
+      --  and from the bottom up, because deleting a row renumbers the rows
+      --  below it, while Data and the row numbers taken from it do not
+      --  change.
+      type Finished_Row is record
+         Row    : Positive;
+         Reason : Unbounded_String;
+      end record;
+      package Row_Vectors is new Ada.Containers.Vectors
+        (Positive, Finished_Row);
+      Finished_Rows : Row_Vectors.Vector;
+
       procedure Check_Event (Row : Positive; Date : Schedule_Dates.Day_Number)
       is
          Given       : constant String :=
@@ -2182,27 +2315,40 @@ procedure Emailer is
            (Date < Today
             or else (Date = Today and then Has_Time and then Now >= Time));
 
-         --  Somebody may have moved or changed the event since the tab was
-         --  read, and then it isn't erased. The date goes last, so that the
-         --  rest is tried again if that fails.
-         procedure Erase (Done : out Boolean) is
-            Width : constant Positive :=
-              Positive'Max (Positive'Max (Description_At, Date_At),
-                            Positive'Max (Time_At, Person_At));
-            Cells : constant Value_Array :=
-              Read_Array (Schedule, Row, 1, Width, Unformatted);
+         --  Minutes from now until the event. Only called once its time has
+         --  been read, there being nothing to count back from without one.
+         function Until_Event return Integer is
+           (Integer (Date - Today) * 24 * 60 + Integer (Time) - Integer (Now));
+
+         --  The two reminders this row is owed. Each is sent only when its
+         --  own option is above zero, and the hours one also needs the Time
+         --  cell: it is what the hours count back from.
+         Owes_Days  : constant Boolean := Days_Before > 0;
+         Owes_Hours : Boolean;   --  set once the Time cell has been read
+
+         --  What has gone out for this row during this pass. A dry run
+         --  records nothing, so these are how it knows the row is finished.
+         Sent_Days, Sent_Hours : Boolean := False;
+
+         --  The sent log entry for one of this row's messages. Kind keeps
+         --  the row's messages apart from each other, so that sending one
+         --  never silences another.
+         function Event_Key (Who : Person; Kind : String) return String is
+           (Spreadsheet_Id (Book) & "|" & Tab & "|"
+            & Ada.Characters.Handling.To_Lower
+                (To_String (Who.Address) & "|" & To_String (Who.Name))
+            & "|" & Schedule_Dates.Iso_Image (Date) & "|" & Time_Text
+            & "|" & Description & "|" & Kind);
+
+         --  The row leaves the tab once this pass is over. The deleting is
+         --  left until then because it renumbers the rows below, which the
+         --  pass is still working through.
+         procedure Finish (Reason : String) is
          begin
-            if (for some Column in 1 .. Width =>
-                  To_String (Cells (Column)) /= Cell (Data, Row, Column))
-            then
-               Done := False;
-               return;
-            end if;
-            Write (Schedule, Row, Description_At, "");
-            Write (Schedule, Row, Time_At, "");
-            Write (Schedule, Row, Date_At, "");
-            Done := True;
-         end Erase;
+            Finished_Rows.Append
+              (Finished_Row'(Row    => Row,
+                             Reason => To_Unbounded_String (Reason)));
+         end Finish;
 
          --  Send Who a message once the event is at most Ahead days away but
          --  still more than After days. Kind tells its entry in the sent log
@@ -2213,21 +2359,20 @@ procedure Emailer is
             Messages     : Message_Set;
             Label        : String;
             Ahead, After : Integer;
-            Kind, Note   : String)
+            Kind, Note   : String;
+            By_Hours     : Boolean := False)
          is
             Address  : constant String := To_String (Who.Address);
+            --  A dry run shows each reminder as it will go out: the days one
+            --  at its lead time, or today if that has passed, and the hours
+            --  one on the day of the event itself.
             Send_Day : constant Schedule_Dates.Day_Number :=
-              (if Dry_Run
-               then Schedule_Dates.Day_Number'Max
-                      (Today, Date - Schedule_Dates.Day_Number (Ahead))
-               else Today);
+              (if not Dry_Run then Today
+               elsif By_Hours then Date
+               else Schedule_Dates.Day_Number'Max
+                      (Today, Date - Schedule_Dates.Day_Number (Ahead)));
             Days     : constant Integer := Integer (Date - Send_Day);
-            Key      : constant String :=
-              Spreadsheet_Id (Book) & "|" & Tab & "|"
-              & Ada.Characters.Handling.To_Lower
-                  (Address & "|" & To_String (Who.Name))
-              & "|" & Schedule_Dates.Iso_Image (Date) & "|" & Time_Text
-              & "|" & Description & "|" & Kind;
+            Key      : constant String := Event_Key (Who, Kind);
 
             procedure Deliver (Channel : Channel_Kind) is
             begin
@@ -2251,10 +2396,26 @@ procedure Emailer is
                      Tab & " for " & Description & " on "
                      & Schedule_Dates.Iso_Image (Date) & Note);
                end if;
+               if By_Hours then
+                  Sent_Hours := True;
+               else
+                  Sent_Days := True;
+               end if;
                Sent_Count := Sent_Count + 1;
             end Deliver;
          begin
-            if Days > Ahead or else Days <= After then
+            if By_Hours then
+               --  Sent once the event itself is within HOURS_BEFORE and has
+               --  not started. A dry run shows it whatever the hour, there
+               --  being no point in a preview that waits for the evening.
+               if not Has_Time
+                 or else (not Dry_Run
+                          and then (Until_Event < 0
+                                    or else Until_Event > Hours_Before * 60))
+               then
+                  return;
+               end if;
+            elsif Days > Ahead or else Days <= After then
                return;
             end if;
             Deliver (Channel);
@@ -2284,16 +2445,57 @@ procedure Emailer is
             Messages     : Message_Set;
             Label        : String;
             Ahead, After : Integer;
-            Kind, Note   : String) is
+            Kind, Note   : String;
+            By_Hours     : Boolean := False) is
          begin
             for Channel in Channel_Kind loop
                if Wants (Who, Channel) then
                   Send (Who, Channel, Messages, Label, Ahead, After, Kind,
-                        Note);
+                        Note, By_Hours);
                end if;
             end loop;
             Sent.Write_Held;
          end Tell;
+
+         --  Whether every reminder this row is owed has reached Who. A real
+         --  run reads the sent log, which Record_Sent has already added to;
+         --  a dry run records nothing, so it goes by what this pass sent.
+         function All_Sent (Who : Person) return Boolean is
+            Wanted : Boolean := False;
+         begin
+            for Channel in Channel_Kind loop
+               if Wants (Who, Channel) then
+                  Wanted := True;
+                  if not Dry_Run then
+                     declare
+                        Suffix : constant String :=
+                          (if Channel = By_Text then "|text" else "");
+                     begin
+                        if Owes_Days
+                          and then not Sent.Contains
+                                         (Event_Key (Who, "event") & Suffix)
+                        then
+                           return False;
+                        elsif Owes_Hours
+                          and then not Sent.Contains
+                                         (Event_Key (Who, "event-hours")
+                                          & Suffix)
+                        then
+                           return False;
+                        end if;
+                     end;
+                  end if;
+               end if;
+            end loop;
+            --  Somebody who wants neither email nor text is never written
+            --  to, and the row waits for the event to be over instead.
+            if not Wanted then
+               return False;
+            end if;
+            return (not Dry_Run)
+              or else ((not Owes_Days or else Sent_Days)
+                       and then (not Owes_Hours or else Sent_Hours));
+         end All_Sent;
 
          --  Nobody is scheduled: tell the same people as for an empty date
          --  of a Dynamic schedule, or an empty job of a Static one.
@@ -2360,34 +2562,57 @@ procedure Emailer is
             Complain ("row" & Row'Image & ": """ & Time_Cell
                       & """ is not a time");
          end if;
+         Owes_Hours := Hours_Before > 0 and then Has_Time;
 
-         if Is_Over then
+         --  Said once per event: the hours reminder is asked for, but this
+         --  row has no time of day for it to count back from.
+         if Hours_Before > 0 and then not Has_Time then
             declare
-               Done : Boolean := True;
+               Note : constant String :=
+                 Tab & ": " & Description & " on "
+                 & Schedule_Dates.Iso_Image (Date)
+                 & " has no time of day, so only the reminder"
+                 & Natural'Image (Days_Before) & " days ahead is sent";
             begin
-               if not Dry_Run then
-                  Erase (Done);
-               end if;
-               if Done then
-                  Log (Tab
-                       & (if Dry_Run then ": would erase " else ": erased ")
-                       & Description & " on "
-                       & Schedule_Dates.Long_Image (Date) & " at "
-                       & Time_Text & ", which is over");
+               if not Warned.Contains (Note) then
+                  Warned.Include (Note);
+                  Log (Note);
                end if;
             end;
+         end if;
+
+         if Is_Over then
+            Finish (Description & " on " & Schedule_Dates.Long_Image (Date)
+                    & " at " & Time_Text & ", which is over");
          elsif Name = "" then
             Report_Empty;
          else
             Find_Person (Name, Found, Who);
             if Found then
-               Tell (Who,
-                     (Email_Text => Reminder_Text.Default_Event_Template
-                                      (With_Tab => Mode = Dynamic),
-                      Text_Text  => Reminder_Text.Default_Event_Text
-                                      (With_Tab => Mode = Dynamic),
-                      Has_Text   => True),
-                     Tab, Days_Before, -1, "event", "");
+               declare
+                  Wording : constant Message_Set :=
+                    (Email_Text => Reminder_Text.Default_Event_Template
+                                     (With_Tab => Mode = Dynamic),
+                     Text_Text  => Reminder_Text.Default_Event_Text
+                                     (With_Tab => Mode = Dynamic),
+                     Has_Text   => True);
+               begin
+                  if Owes_Days then
+                     Tell (Who, Wording, Tab, Days_Before, -1, "event", "");
+                  end if;
+                  if Owes_Hours then
+                     Tell (Who, Wording, Tab, Days_Before, -1, "event-hours",
+                           ", hours before it", By_Hours => True);
+                  end if;
+                  --  The row goes once its last reminder has gone out, which
+                  --  with both lead times is the hours one, so shortly before
+                  --  the event itself rather than after it.
+                  if All_Sent (Who) then
+                     Finish (Description & " on "
+                             & Schedule_Dates.Long_Image (Date) & " at "
+                             & Time_Text & ", whose reminders have all gone");
+                  end if;
+               end;
             else
                Complain ("row" & Row'Image & ": nobody on the schedule is"
                          & " called """ & Name & """");
@@ -2395,7 +2620,7 @@ procedure Emailer is
          end if;
       exception
          when E : Sheet_Error =>
-            Fail ("could not erase " & Description & ": "
+            Fail ("could not deal with " & Description & ": "
                   & Exception_Message (E));
       end Check_Event;
 
@@ -2406,7 +2631,7 @@ procedure Emailer is
       Description_At := Heading_Column ("description");
       Date_At := Heading_Column ("date");
       Time_At := Heading_Column ("time");
-      Person_At := Heading_Column ("person");
+      Person_At := Heading_Column ("person", "name");
       if Description_At = 0 or else Date_At = 0 or else Time_At = 0
         or else Person_At = 0
       then
@@ -2431,11 +2656,45 @@ procedure Emailer is
             end if;
          end;
       end loop;
+
+      --  Bottom up, so that a row still to go keeps the number it was found
+      --  at. A row somebody has changed since the tab was read is left
+      --  alone: what is in it now is not what the reminders went out for.
+      for Index in reverse 1 .. Finished_Rows.Last_Index loop
+         declare
+            Item  : constant Finished_Row := Finished_Rows (Index);
+            Width : constant Positive :=
+              Positive'Max (Positive'Max (Description_At, Date_At),
+                            Positive'Max (Time_At, Person_At));
+            Cells : constant Value_Array :=
+              Read_Array (Schedule, Item.Row, 1, Width, Unformatted);
+         begin
+            if (for some Column in 1 .. Width =>
+                  To_String (Cells (Column)) /= Cell (Data, Item.Row, Column))
+            then
+               Log (Tab & ": row" & Item.Row'Image & " has changed since it"
+                    & " was read, so " & To_String (Item.Reason)
+                    & " stays in the sheet");
+            else
+               if not Dry_Run then
+                  Delete_Rows (Schedule, Item.Row);
+               end if;
+               Log (Tab
+                    & (if Dry_Run then ": would delete " else ": deleted ")
+                    & To_String (Item.Reason));
+            end if;
+         exception
+            when E : Sheet_Error =>
+               Fail ("could not delete " & To_String (Item.Reason) & ": "
+                     & Exception_Message (E));
+         end;
+      end loop;
    end Check_Events;
 
    procedure Check_Schedule (Book     : Ada_Lib.Sheet.Spreadsheet_Type;
                              Schedule : Ada_Lib.Sheet.Handle_Type;
-                             Messages : Message_Set)
+                             Messages : Message_Set;
+                             On_Day   : Message_Set)
    is
       use Ada_Lib.Sheet;
       Tab       : constant String := Tab_Name (Schedule);
@@ -2613,6 +2872,11 @@ procedure Emailer is
               (if not Dry_Run then Today
                elsif Kind = Hours_Ahead then Who.Date
                else Schedule_Dates.Day_Number'Max (Today, Who.Date - Lead));
+            --  Each reminder has its own wording: the day_of files for the
+            --  one sent days before the date, the on_day files for the one
+            --  sent hours before the event itself.
+            Wording  : constant Message_Set :=
+              (if Kind = Hours_Ahead then On_Day else Messages);
          begin
             --  Said once per person per date: HOURS_BEFORE is set, but this
             --  date was written without a time, so there is nothing to count
@@ -2660,7 +2924,7 @@ procedure Emailer is
                              & Schedule_Dates.Long_Image (Who.Date));
                      end if;
                   else
-                     Send_Reminder (Tab, Messages, Who, Channel, Who.Date,
+                     Send_Reminder (Tab, Wording, Who, Channel, Who.Date,
                                     Send_Day);
                      if not Dry_Run then
                         Record_Sent (Who, Channel, Base, About);
@@ -2694,7 +2958,7 @@ procedure Emailer is
                                       & "), emailed instead: "
                                       & Exception_Message (E));
                         begin
-                           Send_Reminder (Tab, Messages, Who, By_Email,
+                           Send_Reminder (Tab, Wording, Who, By_Email,
                                           Who.Date, Send_Day);
                            if not Dry_Run then
                               Record_Sent (Who, By_Email, Base, About);
@@ -3024,7 +3288,8 @@ procedure Emailer is
    --  Unlike Check_Schedule, rows sharing an address are separate people.
    procedure Check_Jobs (Book     : Ada_Lib.Sheet.Spreadsheet_Type;
                          Schedule : Ada_Lib.Sheet.Handle_Type;
-                         Messages : Message_Set)
+                         Messages : Message_Set;
+                         On_Day   : Message_Set)
    is
       use Ada_Lib.Sheet;
       Tab    : constant String := Tab_Name (Schedule);
@@ -3300,7 +3565,7 @@ procedure Emailer is
                   end if;
                   if Hours_Owed then
                      Deliver
-                       (P, Messages, Job, To_String (Description), Date,
+                       (P, On_Day, Job, To_String (Description), Date,
                         Ahead => Days_Before,
                         Key   => Person_Key (P) & Key_End & "|hours",
                         Hours => True);
@@ -3397,6 +3662,8 @@ procedure Emailer is
       Number_Tabs     : Natural;
       Tab_Specs       : Spec_Vectors.Vector;
       Supervisor_Specs : Supervisor_Vectors.Vector;
+      Single_Tab        : Boolean;
+      Single_Supervisor : Boolean;
       Tabs            : Tab_Vectors.Vector;
       Unassigned      : Message_Set;
       Has_Unassigned  : Boolean;
@@ -3446,6 +3713,8 @@ procedure Emailer is
       Target.Number_Tabs := Number_Tabs;
       Target.Tab_Specs := Tab_Specs;
       Target.Supervisor_Specs := Supervisor_Specs;
+      Target.Single_Tab := Single_Tab;
+      Target.Single_Supervisor := Single_Supervisor;
       Target.Tabs := Tabs;
       Target.Unassigned := Unassigned;
       Target.Has_Unassigned := Has_Unassigned;
@@ -3491,6 +3760,8 @@ procedure Emailer is
       Number_Tabs := Source.Number_Tabs;
       Tab_Specs := Source.Tab_Specs;
       Supervisor_Specs := Source.Supervisor_Specs;
+      Single_Tab := Source.Single_Tab;
+      Single_Supervisor := Source.Single_Supervisor;
       Tabs := Source.Tabs;
       Unassigned := Source.Unassigned;
       Has_Unassigned := Source.Has_Unassigned;
@@ -3784,9 +4055,11 @@ procedure Emailer is
                Tab_Supervisor_Phone := Setting.Supervisor_Phone;
                case Mode is
                   when Dynamic =>
-                     Check_Schedule (Book, Schedule, Setting.Template);
+                     Check_Schedule (Book, Schedule, Setting.Template,
+                                     Setting.Template_On_Day);
                   when Static =>
-                     Check_Jobs (Book, Schedule, Setting.Template);
+                     Check_Jobs (Book, Schedule, Setting.Template,
+                                 Setting.Template_On_Day);
                end case;
             end;
          exception
