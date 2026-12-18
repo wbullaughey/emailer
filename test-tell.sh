@@ -11,8 +11,9 @@
 # first line is the subject and the rest is the body, up to a blank line. It
 # sits beside this script rather than under templates/ because the sheets
 # never name it -- it is where --tell saves the message it was given and
-# where --tell-redo reads it from again. Answering tell therefore overwrites
-# it, and the message it replaces is in git.
+# where --tell-redo reads it from again. It is not in the repository, being
+# whatever was last sent rather than a fixture, so answering tell overwrites
+# the only copy of the message before it.
 #
 # Nothing is piped in, so the program's own questions -- whether to send to
 # all schedules and, answered no, which ones -- and the message itself are
