@@ -1,4 +1,4 @@
 [submodule "ada_lib"]
 	path = ada_lib
 	url = git@github.com:wbullaughey/ada_lib
-	branch = merge-2026-11-2
+	branch = emailer-changes
