@@ -20,6 +20,7 @@ src/build_info.adb
 
 # Runtime state and logs
 list.txt
+out.txt
 *.log
 sent.log
 
