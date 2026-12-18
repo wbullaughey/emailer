@@ -47,6 +47,10 @@ procedure Emailer is
    Usage_Error : exception;
    Help_Wanted : exception;   --  -h or --help: show the usage and stop
 
+   --  Where --tell saves the message it was given and --tell-redo finds it,
+   --  in the directory the program is run from.
+   Tell_File   : constant String := "tell-message.txt";
+
    procedure Usage is
       procedure Say (Line : String) is
       begin
@@ -192,9 +196,13 @@ procedure Emailer is
       Say ("  --dry-run          show each person's next email as it will be"
            & " sent, send nothing");
       Say ("  --once             check the schedule once, then exit");
-      Say ("  --tell             read a subject line then message lines (up to"
-           & " a blank line) from standard input, send it once to everyone"
-           & " on the tabs, then exit");
+      Say ("  --tell             ask whether to send to all schedules, and if"
+           & " not which ones, then read a subject line and message lines (up"
+           & " to a blank line) from standard input, send it once to everyone"
+           & " on the chosen schedules' tabs, then exit. The message is saved"
+           & " in " & Tell_File);
+      Say ("  --tell-redo        as --tell, but send the message saved in "
+           & Tell_File & " instead of reading one; not with --tell");
       Say ("  -h, --help         show this help, then exit");
       Say ("");
       Say ("environment:");
@@ -569,8 +577,12 @@ procedure Emailer is
    Dry_Run        : Boolean := False;
    Once           : Boolean := False;
    --  --tell: read a one-off message from standard input and email it to
-   --  everyone on the tabs, once each, then exit.
+   --  everyone on the tabs, once each, then exit. The message is saved in
+   --  Tell_File, so --tell-redo can send it again without it being typed
+   --  afresh; the two options do the same thing but for where the message
+   --  comes from, so only one of them may be given.
    Tell           : Boolean := False;
+   Tell_Redo      : Boolean := False;
    Interval       : Duration := 600.0;
    Interval_Set   : Boolean := False;   --  INTERVAL row was given
    Fast_Set       : Boolean := False;   --  FAST row was given
@@ -1034,6 +1046,8 @@ procedure Emailer is
                Once := True;
             elsif A = "--tell" then
                Tell := True;
+            elsif A = "--tell-redo" then
+               Tell_Redo := True;
             elsif A = "-h" or else A = "--help" then
                raise Help_Wanted;
             elsif A'Length > 1 and then A (A'First) = '-' then
@@ -1049,6 +1063,12 @@ procedure Emailer is
 
       if Count < 1 then
          raise Usage_Error with "expected the Scheduler spreadsheet URL";
+      end if;
+
+      if Tell and then Tell_Redo then
+         raise Usage_Error with
+           "--tell reads the message and --tell-redo sends the one already"
+           & " in " & Tell_File & "; give one or the other";
       end if;
 
       Read_Options (To_String (Scheduler_Url), Global => True);
@@ -1743,42 +1763,172 @@ procedure Emailer is
               & Exception_Message (E));
    end Send_Heartbeat;
 
-   --  Send a one-off message, typed on standard input, to the people on the
+   --  Ask a yes-or-no question on standard input, for --tell. A blank line
+   --  takes Default, and so does the end of input, so a piped message that
+   --  answers nothing behaves as it always did. Anything that is neither
+   --  yes nor no is asked again.
+   function Ask (Question : String; Default : Boolean) return Boolean is
+   begin
+      loop
+         Ada.Text_IO.Put
+           (Question & (if Default then " [yes] " else " [no] "));
+         Ada.Text_IO.Flush;
+         declare
+            Answer : constant String :=
+              Ada.Characters.Handling.To_Lower (Trim (Ada.Text_IO.Get_Line));
+         begin
+            if Answer = "" then
+               return Default;
+            elsif Answer = "y" or else Answer = "yes"
+              or else Answer = "t" or else Answer = "true"
+            then
+               return True;
+            elsif Answer = "n" or else Answer = "no"
+              or else Answer = "f" or else Answer = "false"
+            then
+               return False;
+            end if;
+            Ada.Text_IO.Put_Line ("answer yes or no");
+            Ada.Text_IO.Flush;
+         end;
+      end loop;
+   exception
+      when Ada.Text_IO.End_Error =>
+         Ada.Text_IO.New_Line;
+         return Default;   --  nothing left to read: take the default
+   end Ask;
+
+   --  Read a one-off message: one line for the subject, then body lines until
+   --  a blank one, or the end of the input, ends the message. With Prompt,
+   --  each is asked for as it is wanted -- the subject read before the body
+   --  is asked for -- so what is typed answers the question above it.
+   procedure Read_From (Input            : Ada.Text_IO.File_Type;
+                        Prompt           : Boolean;
+                        Subject, Message : out Unbounded_String) is
+   begin
+      Subject := Null_Unbounded_String;
+      Message := Null_Unbounded_String;
+
+      if Prompt then
+         Ada.Text_IO.Put ("Subject: ");
+         Ada.Text_IO.Flush;
+      end if;
+      Subject := To_Unbounded_String (Ada.Text_IO.Get_Line (Input));
+
+      if Prompt then
+         Ada.Text_IO.Put_Line ("Message (end with a blank line):");
+         Ada.Text_IO.Flush;
+      end if;
+      loop
+         declare
+            Line : constant String := Ada.Text_IO.Get_Line (Input);
+         begin
+            exit when Line = "";
+            Append (Message, Line & ASCII.LF);
+         end;
+      end loop;
+   exception
+      when Ada.Text_IO.End_Error =>
+         null;   --  the input running out finishes the message as well
+   end Read_From;
+
+   --  The message --tell or --tell-redo is to send, read once for the whole
+   --  run, before any schedule is visited: standard input would have nothing
+   --  left for a second read, and an empty message would go out.
+   --
+   --  --tell reads what is typed (or piped) in and saves it in Tell_File, so
+   --  --tell-redo can send the same message again without it being typed
+   --  afresh. --tell-redo reads that file instead.
+   --
+   --  Either way the message is shown before anything is sent, and an empty
+   --  one is refused rather than sent: nothing typed at all means the
+   --  questions above were answered by the message, or the input had run out,
+   --  and a blank email to everybody cannot be called back.
+   procedure Read_Message (Subject, Message : out Unbounded_String) is
+   begin
+      if Tell_Redo then
+         declare
+            Input : Ada.Text_IO.File_Type;
+         begin
+            begin
+               Ada.Text_IO.Open (Input, Ada.Text_IO.In_File, Tell_File);
+            exception
+               when Ada.Text_IO.Name_Error =>
+                  raise Usage_Error with
+                    "--tell-redo has no message to send: " & Tell_File
+                    & " is not there, so send one with --tell first";
+            end;
+            Read_From (Input, Prompt => False,
+                       Subject => Subject, Message => Message);
+            Ada.Text_IO.Close (Input);
+         end;
+      else
+         Read_From (Ada.Text_IO.Standard_Input, Prompt => True,
+                    Subject => Subject, Message => Message);
+      end if;
+
+      if Subject = Null_Unbounded_String
+        and then Message = Null_Unbounded_String
+      then
+         raise Usage_Error with
+           (if Tell_Redo
+            then "--tell-redo found nothing to send in " & Tell_File
+            else "nothing was typed: a message needs a subject line, then its"
+                 & " body, ending with a blank line");
+      end if;
+
+      --  Half a message still goes, but say which half is missing: a blank
+      --  subject or a blank body is more often a line answered too soon than
+      --  a choice.
+      if Subject = Null_Unbounded_String then
+         Log ("the message has no subject line");
+      elsif Message = Null_Unbounded_String then
+         Log ("the message has no body, so only its subject is sent");
+      end if;
+
+      if Tell then
+         --  Keep it for --tell-redo. Failing to save is worth saying, but
+         --  not worth refusing to send a message already given.
+         declare
+            Output : Ada.Text_IO.File_Type;
+         begin
+            Ada.Text_IO.Create (Output, Ada.Text_IO.Out_File, Tell_File);
+            Ada.Text_IO.Put_Line (Output, To_String (Subject));
+            Ada.Text_IO.Put (Output, To_String (Message));
+            Ada.Text_IO.Close (Output);
+         exception
+            when E : others =>
+               Log ("could not save the message in " & Tell_File & ": "
+                    & Exception_Message (E));
+         end;
+      end if;
+
+      --  What is about to go out, whether it was typed or read back.
+      Ada.Text_IO.New_Line;
+      Ada.Text_IO.Put_Line ("the message to send:");
+      Ada.Text_IO.Put_Line ("Subject: " & To_String (Subject));
+      Ada.Text_IO.Put (To_String (Message));
+      Ada.Text_IO.New_Line;
+      Ada.Text_IO.Flush;
+   end Read_Message;
+
+   --  Send the one-off message read by Read_Message to the people on the
    --  tabs, by email, text or both as each one's Notification Preference asks.
    --  A person on several tabs is reached on every channel any of their rows
    --  selects, but no channel twice: one email per address, one text per
    --  number.
-   procedure Tell_Everyone (Book : Ada_Lib.Sheet.Spreadsheet_Type) is
+   procedure Tell_Everyone (Book    : Ada_Lib.Sheet.Spreadsheet_Type;
+                            Subject : Unbounded_String;
+                            Message : Unbounded_String) is
       use Ada_Lib.Sheet;
       Texting_On : constant Boolean :=
         Twilio_Sid /= Null_Unbounded_String
         and then Twilio_Sender /= Null_Unbounded_String;
-      Subject    : Unbounded_String;
-      Message    : Unbounded_String;
       Emailed    : Text_Sets.Set;   --  lowercased addresses already emailed
       Texted     : Text_Sets.Set;   --  phone numbers already texted
       Emails     : Natural := 0;
       Texts      : Natural := 0;
    begin
-      Ada.Text_IO.Put ("Subject: ");
-      Ada.Text_IO.Flush;
-      Ada.Text_IO.Put_Line ("Message (end with a blank line):");
-      Ada.Text_IO.Flush;
-      begin
-         Subject := To_Unbounded_String (Ada.Text_IO.Get_Line);
-         loop
-            declare
-               Line : constant String := Ada.Text_IO.Get_Line;
-            begin
-               exit when Line = "";
-               Append (Message, Line & ASCII.LF);
-            end;
-         end loop;
-      exception
-         when Ada.Text_IO.End_Error =>
-            null;   --  end of input finishes the message, blank line or not
-      end;
-
       for Setting of Tabs loop
          declare
             Wanted   : constant String := To_String (Setting.Name);
@@ -4144,19 +4294,38 @@ begin
    Sent.Open (To_String (Log_Path));
    Read_Schedules;
 
-   if Tell then
-      for Each of Schedules loop
-         if Each.Mode = Dynamic then
-            Load (Each);
-            declare
-               Book : constant Ada_Lib.Sheet.Spreadsheet_Type :=
-                 Ada_Lib.Sheet.Open (To_String (Url));
-            begin
-               Tell_Everyone (Book);
-            end;
-            Save (Each);
+   if Tell or else Tell_Redo then
+      declare
+         Subject : Unbounded_String;
+         Message : Unbounded_String;
+         --  Which schedules are to be told. All of them unless the first
+         --  question is answered no, which asks about each one in turn.
+         Chosen  : array (1 .. Natural (Schedules.Length)) of Boolean :=
+           (others => True);
+      begin
+         if not Ask ("Send to all schedules?", Default => True) then
+            for I in Chosen'Range loop
+               Chosen (I) := Ask
+                 ("Send to " & To_String (Schedules (I).Name) & "?",
+                  Default => False);
+            end loop;
          end if;
-      end loop;
+
+         Read_Message (Subject, Message);
+
+         for I in Chosen'Range loop
+            if Chosen (I) then
+               Load (Schedules (I));
+               declare
+                  Book : constant Ada_Lib.Sheet.Spreadsheet_Type :=
+                    Ada_Lib.Sheet.Open (To_String (Url));
+               begin
+                  Tell_Everyone (Book, Subject, Message);
+               end;
+               Save (Schedules (I));
+            end if;
+         end loop;
+      end;
       return;
    end if;
 

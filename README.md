@@ -112,7 +112,8 @@ for each job instead of a column for each date. Jobs repeat every week.
   set, but `UNASSIGNED_EARLY_EMAIL` and `UNASSIGNED_EARLY_TEXT` are not: when
   they are given, everyone is told in their wording instead, still at
   `DAYS_BEFORE` and at most once a week per job.
-- `--tell` covers Dynamic schedules only.
+- `--tell` covers every schedule it is told to, Static and Dynamic alike: it
+  reads each watched tab and reaches everyone with an address on it.
 
 Message files are in the `static` subfolder of `FOLDER`.
 
@@ -260,7 +261,8 @@ option with several values has one in each of columns B, C and D:
 | `--consent-column=COL` | column holding Yes once a volunteer has ticked the text consent box (default E). Row 2 must say Consent, or the sync is skipped |
 | `--dry-run` | for each person, show the email for their next date as it will read on the day it's sent (subject and body), even if that day is weeks away; send and record nothing |
 | `--once` | check once and exit (non-zero on any failure) |
-| `--tell` | read a one-off message from standard input — the first line is the subject, the rest the body, ending at a blank line or end of input — then send it once to each person on the tabs by email, text or both as their Notification Preference asks, and exit. Honours consent and `--dry-run` the same way reminders do. With `--tell` only the spreadsheet URL and a return address are required; the columns take their defaults (name A, email B, phone C, preference D, consent E) and the date column and days-before are ignored |
+| `--tell` | ask on standard input whether the message should go to all schedules; answered no, ask about each schedule in turn, so only those answered yes are told. Then read a one-off message from standard input — the first line is the subject, the rest the body, ending at a blank line or end of input — and send it once to each person on the chosen schedules' tabs by email, text or both as their Notification Preference asks, and exit. A question takes yes, y, true or t for yes and no, n, false or f for no; a blank line or the end of input takes the default shown in brackets, which is yes for all the schedules and no for each one asked about singly. The message is saved in `tell-message.txt`, in the directory the program is run from, for `--tell-redo` |
+| `--tell-redo` | as `--tell`, but take the message from `tell-message.txt` rather than reading one, and echo it so the operator sees what is going out. The schedules are still asked about. It is an error to give both `--tell` and `--tell-redo`, or to give `--tell-redo` when that file is missing or empty Honours consent and `--dry-run` the same way reminders do. With `--tell` only the spreadsheet URL and a return address are required; the columns take their defaults (name A, email B, phone C, preference D, consent E) and the date column and days-before are ignored |
 | `--from=ADDRESS` | the return address for `--tell`, instead of giving it as the positional argument after the URL |
 | `--interval=MIN` | minutes between checks (default 10) |
 | `--fast=SECONDS` | seconds between checks, instead of `--interval`; handy for testing. Giving both `--fast` and `--interval` is an error |
