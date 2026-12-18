@@ -8,7 +8,9 @@
 # What is typed is saved in tell-message.txt, which --tell-redo sends again:
 # pass --tell-redo to this script to send that saved message instead of typing
 # a new one, and it is used in place of --tell rather than alongside it, the
-# program taking only one of the two.
+# program taking only one of the two. When --tell-redo is not given and a saved
+# message is already on hand, the script shows it and asks whether to send it
+# again before reading a new one, defaulting to typing a new one.
 #
 # Secrets and the sheet URLs come from emailer-env.sh; every other setting
 # comes from the Options tab of the chosen Scheduler and of the schedules it
@@ -51,6 +53,21 @@ case "$SHEET" in
       WHICH="the test Scheduler"
       ;;
 esac
+
+# Unless --tell-redo already chose the saved message, offer it when one is on
+# hand: show it and ask, so a new message need not be retyped. Default is no,
+# which types a fresh one, leaving the old behaviour unchanged.
+if [ "$MODE" = --tell ] && [ -s tell-message.txt ]; then
+   echo "tell.sh: a saved message is in tell-message.txt:" >&2
+   echo "----------------------------------------" >&2
+   cat tell-message.txt >&2
+   echo "----------------------------------------" >&2
+   printf "Send this saved message instead of typing a new one? [y/N] " >&2
+   read reply
+   case "$reply" in
+      [Yy]*) MODE=--tell-redo ;;
+   esac
+fi
 
 echo "tell.sh: $MODE on $WHICH; the message is kept in tell-message.txt" >&2
 bin/emailer "$URL" $MODE ${=OPTIONS}
