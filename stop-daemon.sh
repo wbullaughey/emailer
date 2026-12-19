@@ -44,8 +44,10 @@ fi
 if launchctl print "$AGENT" > /dev/null 2>&1; then
    echo "  The login agent is loaded, so the emailer is running as an agent." \
         "Stop that with:  ./remove_emailer.sh"
-fi
-if pgrep -f "bin/emailer" > /dev/null; then
+elif pgrep -f "bin/emailer" > /dev/null; then
+   # Only when no agent is loaded: an agent's own process answers to pgrep
+   # too, and calling that one "started by hand" would send the reader
+   # looking for a terminal that does not exist.
    echo "  A copy started by hand is running (pid $(pgrep -f 'bin/emailer'))." \
         "That one is not launchd's; stop it where it was started."
 fi
