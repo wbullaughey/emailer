@@ -120,16 +120,19 @@ package body Gmail_Smtp is
    end Compose;
 
    procedure Send
-     (From_Address : String;
-      App_Password : String;
-      To_Name      : String;
-      To_Address   : String;
-      Subject      : String;
-      Body_Text    : String)
+     (Login_Address : String;
+      From_Address  : String;
+      App_Password  : String;
+      To_Name       : String;
+      To_Address    : String;
+      Subject       : String;
+      Body_Text     : String)
    is
       use External_Tools;
    begin
-      if not Valid_Address (From_Address) then
+      if not Valid_Address (Login_Address) then
+         raise Send_Error with "invalid login address """ & Login_Address & """";
+      elsif not Valid_Address (From_Address) then
          raise Send_Error with "invalid return address """ & From_Address & """";
       elsif not Valid_Address (To_Address) then
          raise Send_Error with "invalid address """ & To_Address & """";
@@ -152,15 +155,18 @@ package body Gmail_Smtp is
          Ada_Lib.Directory.Write_File
            (Message, Compose (From_Address, To_Name, To_Address,
                               Subject, Body_Text));
-         --  The URL path is the name curl greets the server with.
+         --  The URL path is the name curl greets the server with. The login
+         --  and the envelope sender are the account that signed in; the
+         --  From_Address the recipient sees is set in the message itself, by
+         --  Compose, so it may be a "send as" alias of the login account.
          Curl_Transfer
            ("url = " & Config_Quote
               ("smtps://smtp.gmail.com:465/"
-               & From_Address (Ada.Strings.Fixed.Index (From_Address, "@") + 1
-                               .. From_Address'Last)) & LF
+               & Login_Address (Ada.Strings.Fixed.Index (Login_Address, "@") + 1
+                                .. Login_Address'Last)) & LF
             & "ssl-reqd" & LF
-            & "user = " & Config_Quote (From_Address & ":" & App_Password) & LF
-            & "mail-from = " & Config_Quote (From_Address) & LF
+            & "user = " & Config_Quote (Login_Address & ":" & App_Password) & LF
+            & "mail-from = " & Config_Quote (Login_Address) & LF
             & "mail-rcpt = " & Config_Quote (To_Address) & LF
             & "upload-file = " & Config_Quote (Message) & LF);
          Delete_Directory;

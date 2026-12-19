@@ -496,6 +496,16 @@ procedure Emailer is
      (if Alert_Address /= Null_Unbounded_String then Alert_Address
       else System_Address);
 
+   --  The Gmail account a per-schedule send signs in to. GMAIL_APP_PASSWORD
+   --  belongs to the ALERT_EMAIL account, so signing in there, rather than as
+   --  the return address, lets a schedule send from a RETURN_ADDRESS on another
+   --  account set up as a verified Gmail "send as" alias, without that
+   --  account's own app password. A schedule with no ALERT_EMAIL falls back to
+   --  the return address, as before.
+   function Login_Account return String is
+     (if Alert_Address /= Null_Unbounded_String then To_String (Alert_Address)
+      else To_String (Return_Address));
+
    --  The Supervisor of the tab being checked, from its SUPERVISOR_N row.
    --  Set by the loop that opens each tab, as Log_Prefix is, and read only
    --  while that tab is being checked.
@@ -1510,8 +1520,13 @@ procedure Emailer is
       else
          Log (Tab & ": sending to " & To_Name & " <" & Address & ">: "
               & Subject);
-         Gmail_Smtp.Send (To_String (Return_Address), To_String (App_Password),
-                          Name, Address, Subject, Body_Text);
+         Gmail_Smtp.Send (Login_Address => Login_Account,
+                          From_Address => To_String (Return_Address),
+                          App_Password => To_String (App_Password),
+                          To_Name      => Name,
+                          To_Address   => Address,
+                          Subject      => Subject,
+                          Body_Text    => Body_Text);
          --  Only reached when Gmail accepted the message.
          Log (Tab & ": sent to " & To_Name & " <" & Address & ">");
       end if;
@@ -1605,7 +1620,8 @@ procedure Emailer is
                return;
             end if;
             Gmail_Smtp.Send
-              (From_Address => To_String (Return_Address),
+              (Login_Address => Login_Account,
+               From_Address => To_String (Return_Address),
                App_Password => To_String (App_Password),
                To_Name      => To_Name,
                To_Address   => To_Address,
@@ -1740,7 +1756,8 @@ procedure Emailer is
    procedure Send_Note (Subject, Extra, To_Address : String) is
    begin
       Gmail_Smtp.Send
-        (From_Address => To_String (Return_Address),
+        (Login_Address => Login_Account,
+         From_Address => To_String (Return_Address),
          App_Password => To_String (App_Password),
          To_Name      => "",
          To_Address   => To_Address,
@@ -1762,7 +1779,8 @@ procedure Emailer is
          return;
       end if;
       Gmail_Smtp.Send
-        (From_Address => To_String (Return_Address),
+        (Login_Address => Login_Account,
+         From_Address => To_String (Return_Address),
          App_Password => To_String (App_Password),
          To_Name      => "",
          To_Address   => To_String (Failure_Address),
@@ -2062,7 +2080,8 @@ procedure Emailer is
                      else
                         begin
                            Gmail_Smtp.Send
-                             (From_Address => To_String (Return_Address),
+                             (Login_Address => Login_Account,
+                              From_Address => To_String (Return_Address),
                               App_Password => To_String (App_Password),
                               To_Name      => Name,
                               To_Address   => Address,
@@ -2372,7 +2391,8 @@ procedure Emailer is
                   Log ("would ask " & Address & " to fill in the form again");
                else
                   Gmail_Smtp.Send
-                    (From_Address => To_String (Return_Address),
+                    (Login_Address => Login_Account,
+                     From_Address => To_String (Return_Address),
                      App_Password => To_String (App_Password),
                      To_Name      => "",
                      To_Address   => Address,
@@ -4389,7 +4409,8 @@ procedure Emailer is
       end loop;
 
       Gmail_Smtp.Send
-        (From_Address => Sender,
+        (Login_Address => Sender,
+         From_Address => Sender,
          App_Password => To_String (App_Password),
          To_Name      => "",
          To_Address   => To_String (System_Address),
@@ -4472,7 +4493,8 @@ procedure Emailer is
                     & " (" & Each.Mode'Image & ")" & ASCII.LF);
          end loop;
          Gmail_Smtp.Send
-           (From_Address => Sender,
+           (Login_Address => Sender,
+            From_Address => Sender,
             App_Password => To_String (App_Password),
             To_Name      => "",
             To_Address   => To_String (System_Address),
