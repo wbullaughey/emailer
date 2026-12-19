@@ -6,6 +6,7 @@
 # so it starts at boot with nobody logged in. This script only pokes launchd;
 # never start bin/emailer by hand, or two copies will send everything twice.
 OUT="$HOME/.emailer/emailer.out"
+OLD="$HOME/.emailer/old_output.log"
 PLIST=/Library/LaunchDaemons/local.emailer.plist
 
 if [ ! -f "$PLIST" ]; then
@@ -17,13 +18,16 @@ echo "Restarting the emailer daemon (this asks for your password)..."
 
 # Start the log afresh, as late as this can be done: the file then holds the
 # run about to start and nothing earlier, and launchd creates it again as it
-# starts the program. Waiting until here means the script's own refusals --
-# no daemon installed -- leave the last run's log to read; a password refused
-# at the prompt above, or a launchctl that fails, still takes it, there being
-# no way to delete the file between the password and the start. The program
-# being replaced holds the deleted file open for the moment before launchd
-# kills it, and writes to a copy that is already gone.
-rm -f "$OUT"
+# starts the program. The run being replaced is kept as old_output.log, one
+# restart deep -- mv replaces whatever that was, so the run before last is
+# what goes -- which is what makes a daemon that died worth looking into
+# after it has been restarted. Waiting until here means the script's own
+# refusals, such as no daemon installed, leave both logs alone. The program
+# being replaced holds the moved file open for the moment before launchd
+# kills it, and goes on writing into old_output.log.
+if [ -f "$OUT" ]; then
+   mv -f "$OUT" "$OLD"
+fi
 
 if launchctl print system/local.emailer > /dev/null 2>&1; then
    sudo launchctl kickstart -k system/local.emailer || exit 1

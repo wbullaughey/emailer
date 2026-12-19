@@ -318,14 +318,20 @@ or `sudo launchctl kickstart -k system/local.emailer`. Never start
 `bin/emailer` by hand while the daemon is loaded, or two copies will send
 everything twice.
 
-The script deletes `~/.emailer/emailer.out` at the moment it starts the
-daemon, so what is in the log afterwards is the run it started and nothing
-earlier. launchd writes the program's output and errors to that file, failures
-included, and appends to it for as long as the daemon lives, so clearing it at
-each restart is what keeps it readable. It means a run that is being replaced
-should be read before restarting, not after -- and it happens as late in the
-script as it can, so a restart the script itself refuses, because the daemon
-is not installed, leaves the last run's log where it is.
+launchd writes the program's output and errors to `~/.emailer/emailer.out`,
+failures included, and appends to it for as long as the daemon lives. At the
+moment it starts the daemon, the script moves that file to
+`~/.emailer/old_output.log`, replacing whatever was there, so
+
+| File | Holds |
+| --- | --- |
+| `emailer.out` | the run that is going now |
+| `old_output.log` | the run it replaced, and no further back |
+
+and the log of a daemon that died can still be read after it has been
+restarted. The moving happens as late in the script as it can, so a restart
+the script itself refuses, because the daemon is not installed, leaves both
+files alone.
 
 Because the login Keychain is locked before anyone logs in, `run-emailer.sh`
 reads the Gmail password and Twilio token from `~/.emailer/gmail_app_password`
