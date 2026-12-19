@@ -9,6 +9,10 @@
 # plists name this script with no arguments of their own, so launchd keeps
 # getting the real run.
 cd "$(dirname "$0")" || exit 1
-source ./emailer-env.sh all || exit 1
+
+# No access check: it tests the test sheet, which this script never drives,
+# and the daemon must not fail to start because the network was not up yet.
+# The program reports what it cannot read, to the log, and keeps trying.
+EMAILER_NO_ACCESS_CHECK=1 source ./emailer-env.sh all || exit 1
 
 bin/emailer "$PRODUCTION_SHEET" "$@"
