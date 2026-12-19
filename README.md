@@ -269,7 +269,7 @@ option with several values has one in each of columns B, C and D:
 | `--from=ADDRESS` | the return address for `--tell`, instead of giving it as the positional argument after the URL |
 | `--interval=MIN` | minutes between checks (default 10) |
 | `--fast=SECONDS` | seconds between checks, instead of `--interval`; handy for testing. Giving both `--fast` and `--interval` is an error |
-| `LOG` (Scheduler Options tab) | where sent reminders are recorded, `~/.emailer/sent.log` when no row says. The daemon writes the file named; every other run writes a file of that name in the directory it was started from |
+| `LOG` (Scheduler Options tab) | where sent reminders are recorded, `~/.emailer/sent.log` when no row says. The daemon writes the file named; every other run writes a file of that name in the directory it was started from. See "Where the files go" |
 | `SYSTEM_EMAIL` (Scheduler Options tab) | one address for notes about the program rather than about any one schedule: that it started, naming the host and the schedules watched; the still-running note every `HEARTBEAT` days; the daily failure report; and the notice that it stopped after an error. Each is sent once for the program, not once per schedule. Since `HEARTBEAT` is a per-schedule row, the still-running note repeats on the shortest period any schedule asks for. With this set, `ALERT_EMAIL` is used only for the failure text fallback; each schedule still tells its own `ALERT_EMAIL` that the program started, if `NOTIFY_START` says so |
 | `SHEET_NAME` (Scheduler Options tab) | what the templates call a schedule whose Name cell on the Schedules tab is blank: its `@_sheet_@` (default `Scheduler`). A schedule with a name uses that instead, so this is only a fallback |
 
@@ -358,17 +358,29 @@ The daemon is told apart by `EMAILER_DAEMON`, which both plists set and
 nothing else does, so passing the same arguments by hand cannot make a run
 claim to be it.
 
-| File | Written by |
-| --- | --- |
-| `~/.emailer/emailer.out` | launchd, holding everything the running daemon prints, failures included |
-| `~/.emailer/old_output.log` | `restart-emailer.sh`, the run it replaced |
-| `~/.emailer/<LOG>` | the daemon's sent log, `sent.log` unless the `LOG` row names another |
-| `./<LOG>` | any other run's sent log, the same name in the current directory |
-| `./tell-message.txt` | `--tell`, the message it sent, for `--tell-redo` |
+The program writes two files, and both follow that rule:
 
-Secrets are read from `~/.emailer` by any run, the daemon or not: that is where
-the Gmail password, the Twilio token and the service account key are kept, and
-nothing writes them.
+| What it holds | As the daemon | Run by hand |
+| --- | --- | --- |
+| the sent log, so a restart resends nothing | `~/.emailer/sent.log`, or what the `LOG` row names | the same file name, in the current directory |
+| the `--tell` message, for `--tell-redo` to send again | `~/.emailer/tell-message.txt` | `./tell-message.txt` |
+
+Two more files in `~/.emailer` are nothing to do with the program: launchd
+writes `emailer.out` from its output and errors, and `restart-emailer.sh`
+moves that to `old_output.log` as it starts a new run. Neither is a file the
+program opens, which is why a run from a terminal prints to the terminal
+instead.
+
+While sending, each email and each call to Sheets, Gmail or Twilio gets a
+directory of its own from `mkdtemp` under `$TMPDIR`, mode 0700, holding the
+message and the curl settings — the settings are a file so that no password
+ever appears in the process list — and it is deleted as soon as the transfer
+is over, whether it worked or not. Nothing of that is kept, so the rule above
+does not apply to it.
+
+Secrets are read from `~/.emailer` by every run, the daemon or not: the Gmail
+password, the Twilio token and the service account key live there, and nothing
+writes them.
 
 ## Rolling the dates
 

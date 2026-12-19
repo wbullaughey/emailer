@@ -47,9 +47,36 @@ procedure Emailer is
    Usage_Error : exception;
    Help_Wanted : exception;   --  -h or --help: show the usage and stop
 
-   --  Where --tell saves the message it was given and --tell-redo finds it,
-   --  in the directory the program is run from.
-   Tell_File   : constant String := "tell-message.txt";
+   --  Whether launchd started this run. Both plists set EMAILER_DAEMON and
+   --  nothing else does, so a run from a terminal never claims to be the
+   --  daemon even when it is given the same arguments.
+   Is_Daemon : constant Boolean :=
+     Ada.Environment_Variables.Value ("EMAILER_DAEMON", "") /= "";
+
+   --  Where a file the program writes belongs. ~/.emailer is the daemon's:
+   --  it is the one run that must find its own files where it left them, and
+   --  a run by hand that wrote there could tell it a reminder had gone out
+   --  when it had not, or lose the record of one that had. Every other run
+   --  keeps the file's name and writes it in the directory it was started
+   --  from. Only writing moves: the secrets in ~/.emailer are read by any
+   --  run.
+   function Where_To_Write (Path : String) return String is
+      Cut : constant Natural :=
+        Ada.Strings.Fixed.Index (Path, "/", Ada.Strings.Backward);
+   begin
+      if Is_Daemon or else Cut = 0 then
+         return Path;
+      end if;
+      return "./" & Path (Cut + 1 .. Path'Last);
+   end Where_To_Write;
+
+   --  The daemon's directory, which is also where the secrets are kept.
+   Emailer_Dir : constant String :=
+     Ada.Environment_Variables.Value ("HOME", ".") & "/.emailer";
+
+   --  Where --tell saves the message it was given and --tell-redo finds it.
+   Tell_File   : constant String :=
+     Where_To_Write (Emailer_Dir & "/tell-message.txt");
 
    procedure Usage is
       procedure Say (Line : String) is
@@ -652,27 +679,6 @@ procedure Emailer is
       then Ada.Environment_Variables.Value ("HOME", ".")
            & Path (Path'First + 1 .. Path'Last)
       else Path);
-
-   --  Whether launchd started this run. Both plists set EMAILER_DAEMON and
-   --  nothing else does, so a run from a terminal never claims to be the
-   --  daemon even when it is given the same arguments.
-   Is_Daemon : constant Boolean :=
-     Trim (Ada.Environment_Variables.Value ("EMAILER_DAEMON", "")) /= "";
-
-   --  Where a file the program writes belongs. ~/.emailer is the daemon's:
-   --  it is the one run that must find its sent log where it left it, and a
-   --  test run that wrote there could tell it a reminder had gone out when
-   --  it had not, or lose the record of one that had. Every other run keeps
-   --  the file's name but writes it in the directory it was started from.
-   function Where_To_Write (Path : String) return String is
-      Cut : constant Natural :=
-        Ada.Strings.Fixed.Index (Path, "/", Ada.Strings.Backward);
-   begin
-      if Is_Daemon or else Cut = 0 then
-         return Path;
-      end if;
-      return "./" & Path (Cut + 1 .. Path'Last);
-   end Where_To_Write;
 
    --  Options that apply to the whole program, and so belong on the
    --  Scheduler sheet's Options tab. Every other option describes one
