@@ -1,7 +1,8 @@
 /**
- * Rolls the date columns of each schedule tab: once a date is more than a
- * month past, its column is deleted and a new date is added at the far end,
- * so each tab keeps the same number of dates.
+ * Rolls the date columns of each schedule tab: once a date is more than
+ * AGE_WEEKS weeks past, its column is deleted and a new date is added at the
+ * far end, so each tab keeps the same number of dates. The dates are a week
+ * apart, so AGE_WEEKS is also how many columns of passed dates are kept.
  *
  * Every setting that differs from one schedule to the next is read from the
  * spreadsheet's own Options tab, the same rows the emailer reads, so this
@@ -38,7 +39,8 @@ var OPTIONS_TAB     = 'Options';
 var DATE_ROW        = 1;   // row holding the dates
 var FIRST_PERSON_ROW = 3;  // first row holding a person
 var STALE_DAYS      = 7;   // stop rolling if no email for this long
-var AGE_MONTHS      = 1;   // roll a date away this long after it passed
+var AGE_WEEKS       = 2;   // columns of passed dates to keep before rolling,
+                           // one column being one week
 var MAX_ROLLS       = 12;  // most columns to roll in one run
 
 function onOpen() {
@@ -266,8 +268,10 @@ function rollTab_(ss, tabName, settings, preview, report) {
     return;
   }
 
-  var cutoff = new Date(today.getFullYear(), today.getMonth() - AGE_MONTHS,
-                        today.getDate());
+  //  A date is rolled away once it is more than AGE_WEEKS weeks past, which
+  //  with a column a week is the same as keeping that many passed columns.
+  var cutoff = new Date(today.getFullYear(), today.getMonth(),
+                        today.getDate() - AGE_WEEKS * 7);
   var dates = dateColumns_(sheet, settings);
   if (dates.length < 2) {
     report.push(tabName + ': fewer than two dates in row ' + DATE_ROW

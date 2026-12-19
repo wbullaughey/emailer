@@ -327,9 +327,11 @@ everything is sent twice.
 ## Rolling the dates (Apps Script)
 
 `apps-script/roll_dates.gs` keeps each tab the same length: once a date is
-more than a month past, its column is deleted and a new date is added at the
-far end. It runs inside the spreadsheet on a weekly trigger, so it does not
-depend on this Mac.
+more than `AGE_WEEKS` weeks past, its column is deleted and a new date is added
+at the far end. The dates are a week apart, so `AGE_WEEKS` is also the number
+of columns of passed dates kept: at 2 a date rolls away a fortnight after it
+passed, where the old month-based rule kept about four. It runs inside the
+spreadsheet on a weekly trigger, so it does not depend on this Mac.
 
 It will not roll a tab whose entry in the status tab is more than a week old,
 since that means the emailer is not sending; otherwise a stopped emailer would
@@ -351,7 +353,7 @@ and a pasted copy cannot drift away from the sheet it rolls; it refuses to roll
 rather than guess when a row it needs is missing, and a Static schedule, which
 has `FIRST_JOB_COLUMN` instead, is told it has no dates to roll. Only the
 layout constants that are the same everywhere remain in the file:
-`FIRST_PERSON_ROW`, `DATE_ROW`, `STALE_DAYS`, `AGE_MONTHS` and `MAX_ROLLS`.
+`FIRST_PERSON_ROW`, `DATE_ROW`, `STALE_DAYS`, `AGE_WEEKS` and `MAX_ROLLS`.
 
 ## Testing without the real services
 
