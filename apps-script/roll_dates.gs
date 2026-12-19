@@ -33,10 +33,41 @@
  * A Static schedule has FIRST_JOB_COLUMN instead of FIRST_DATE_COLUMN; its
  * jobs recur weekly, so there are no dates to roll and the script says so.
  *
+ * The spreadsheet gets a Schedule menu, from onOpen, which rolls the dates,
+ * previews what rolling would do, or shows what the Options tab came to and
+ * why each tab would or would not roll. The menu appears when the
+ * spreadsheet is opened, so reload the tab after pasting a new copy in.
+ *
+ * MODIFIED is the date this file was last changed. A roll writes it into the
+ * status tab, in a row of the script's own, and both menu reports name it, so
+ * a spreadsheet can say which copy it is running -- the copies are pasted in
+ * by hand, and nothing else distinguishes them. scriptModified returns it,
+ * for running from the editor.
+ *
  * Install: Extensions > Apps Script, paste this in, Save. Run "rollDates"
  * once to authorise it, then add a weekly trigger (Triggers > Add trigger >
  * rollDates > Time-driven > Week timer).
  */
+
+//  The date this file was last changed, written by hand with every change to
+//  it. A roll stamps it into the status tab and both menu reports name it, so
+//  a spreadsheet can say which copy of the script is installed in it: the
+//  copies are pasted in by hand, and nothing else would tell them apart.
+var MODIFIED        = '2026-12-19';
+
+//  The row the script keeps for itself in the status tab, apart from the rows
+//  the emailer keeps for the schedule tabs.
+var SCRIPT_ROW      = 'roll_dates.gs';
+
+//  Two columns of the status tab, past the three the emailer writes, holding
+//  the first and the last date the last roll deleted: for each schedule tab
+//  the dates that tab lost, and on the script's own row the span of the whole
+//  run. A roll that drops nothing leaves them, so they always say what was
+//  last dropped rather than going blank on a quiet week.
+var DROPPED_FIRST_COL = 4;   // column D
+var DROPPED_LAST_COL  = 5;   // column E
+var DROPPED_FIRST_HEAD = '1st date dropped';
+var DROPPED_LAST_HEAD  = 'last date dropped';
 
 var OPTIONS_TAB     = 'Options';
 var DATE_ROW        = 1;   // row holding the dates
@@ -52,7 +83,74 @@ function onOpen() {
     .createMenu('Schedule')
     .addItem('Roll dates now', 'rollDatesFromMenu')
     .addItem('Show what rolling would do', 'previewRollDates')
+    .addItem('Show settings', 'showSettings')
     .addToUi();
+}
+
+//  The first and the last date the roll in this execution deleted, across
+//  every tab it rolled, for rolledDates to report. Apps Script forgets these
+//  between executions, which is why they are written into the status tab as
+//  well, and read back from it when nothing has rolled here.
+var ROLL_RAN    = false;
+var ROLL_FIRST  = null;
+var ROLL_LAST   = null;
+
+/** The date this copy of the script was last changed. */
+function scriptModified() {
+  return MODIFIED;
+}
+
+/**
+ * The first and the last date rollDates deleted: {first: Date, last: Date},
+ * both null when no date has ever been dropped. After a roll in this
+ * execution it reports that roll; otherwise it reports the last one recorded
+ * in the status tab, so it answers when run on its own from the editor.
+ *
+ * The two are the ends of the run, not a count: a roll that dropped one
+ * column reports the same date twice.
+ */
+function rolledDates() {
+  if (!ROLL_RAN) { readRolledDates_(); }
+  return { first: ROLL_FIRST, last: ROLL_LAST };
+}
+
+/** The dates of the last recorded roll, from the script's status tab row. */
+function readRolledDates_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var settings = readSettings_(ss, []);
+  if (!settings) { return; }
+  var sheet = ss.getSheetByName(settings.statusTab);
+  if (!sheet || sheet.getLastRow() < 1) { return; }
+  var rows = sheet.getRange(1, 1, sheet.getLastRow(), DROPPED_LAST_COL)
+                  .getValues();
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i][0]).trim() === SCRIPT_ROW) {
+      var first = rows[i][DROPPED_FIRST_COL - 1];
+      var last = rows[i][DROPPED_LAST_COL - 1];
+      ROLL_FIRST = (first instanceof Date) ? first : null;
+      ROLL_LAST = (last instanceof Date) ? last : null;
+      return;
+    }
+  }
+}
+
+/** Remember a tab's dropped dates as part of this run's span. */
+function noteDropped_(first, last) {
+  ROLL_RAN = true;
+  if (!ROLL_FIRST || first < ROLL_FIRST) { ROLL_FIRST = first; }
+  if (!ROLL_LAST || last > ROLL_LAST) { ROLL_LAST = last; }
+}
+
+/** Write a row's dropped dates into the two columns kept for them. */
+function writeDropped_(ss, settings, name, first, last) {
+  var sheet = ss.getSheetByName(settings.statusTab);
+  if (!sheet || sheet.getLastRow() < 1) { return; }
+  var names = sheet.getRange(1, 1, sheet.getLastRow(), 1).getValues()
+                   .map(function (r) { return String(r[0]).trim(); });
+  var row = names.indexOf(name) + 1;
+  if (row === 0) { return; }
+  sheet.getRange(row, DROPPED_FIRST_COL).setValue(first);
+  sheet.getRange(row, DROPPED_LAST_COL).setValue(last);
 }
 
 function rollDates() {
@@ -69,18 +167,123 @@ function previewRollDates() {
                                SpreadsheetApp.getUi().ButtonSet.OK);
 }
 
-function runRoll_(preview) {
+/**
+ * What this spreadsheet's Options tab comes to, so a sheet that is set up
+ * wrongly says so here rather than behaving oddly on a trigger nobody is
+ * watching. It also names the date each tab was last checked, which is what
+ * decides whether rolling happens at all.
+ */
+function showSettings() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var report = [];
   var settings = readSettings_(ss, report);
+  var lines;
+
+  if (!settings) {
+    lines = ['Script modified:   ' + MODIFIED, '',
+             'Nothing would be rolled:', ''].concat(report);
+  } else {
+    lines = ['Script modified:   ' + MODIFIED,
+             'Tabs to roll:      ' + settings.tabs.join(', '),
+             'First date column: ' + columnLetters_(settings.firstDateCol)
+               + ' (' + settings.firstDateCol + ')',
+             'Email column:      ' + columnLetters_(settings.emailCol)
+               + ' (' + settings.emailCol + ')',
+             'Status tab:        ' + settings.statusTab,
+             'Weeks kept:        ' + settings.ageWeeks
+               + (readOptions_(ss).age_weeks ? '' : ' (no AGE_WEEKS row)'),
+             'Last dropped:      ' + droppedSpan_(ss),
+             ''];
+    if (report.length) { lines = lines.concat(report, ['']); }
+
+    //  The interlock, tab by tab: what the status tab says and how old it is.
+    for (var i = 0; i < settings.tabs.length; i++) {
+      var name = settings.tabs[i];
+      var sheet = ss.getSheetByName(name);
+      var sent = lastEmailSent_(ss, settings, name);
+      var note;
+      if (!sheet) {
+        note = 'no such tab in this spreadsheet';
+      } else if (!sent) {
+        note = 'nothing in "' + settings.statusTab + '", so it will not roll'
+               + ' until the emailer has sent for it';
+      } else {
+        var stale = dayDifference_(startOfDay_(new Date()), sent);
+        note = 'last checked ' + formatDate_(ss, sent) + ', ' + stale
+               + ' day(s) ago'
+               + (stale > STALE_DAYS
+                  ? ' - older than ' + STALE_DAYS + ', so it will not roll'
+                  : '');
+      }
+      lines.push(name + ': ' + note);
+    }
+  }
+
+  SpreadsheetApp.getUi().alert('Rolling settings', lines.join('\n'),
+                               SpreadsheetApp.getUi().ButtonSet.OK);
+}
+
+/** The dates of the last recorded roll, as a line for the settings dialog. */
+function droppedSpan_(ss) {
+  var span = rolledDates();
+  if (!span.first) { return 'nothing has been dropped yet'; }
+  return (span.first.getTime() === span.last.getTime())
+    ? formatDate_(ss, span.first)
+    : formatDate_(ss, span.first) + ' to ' + formatDate_(ss, span.last);
+}
+
+/** A column number as the letters the Options tab would name it by. */
+function columnLetters_(column) {
+  var letters = '';
+  while (column > 0) {
+    var rest = (column - 1) % 26;
+    letters = String.fromCharCode(65 + rest) + letters;
+    column = (column - 1 - rest) / 26;
+  }
+  return letters;
+}
+
+function runRoll_(preview) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var report = [SCRIPT_ROW + ', modified ' + MODIFIED];
+  var settings = readSettings_(ss, report);
   if (settings) {
-    ensureStatusTab_(ss, settings);
+    ensureStatusTab_(ss, settings, preview);
     for (var i = 0; i < settings.tabs.length; i++) {
       rollTab_(ss, settings.tabs[i], settings, preview, report);
     }
+    //  A preview writes nothing, so only a real roll leaves its mark.
+    if (!preview) { recordScript_(ss, settings); }
   }
   Logger.log(report.join('\n'));
   return report;
+}
+
+/**
+ * Note in the status tab which copy of the script ran and when, in a row of
+ * its own so it cannot be mistaken for one of the schedule tabs the emailer
+ * keeps rows for.
+ */
+function recordScript_(ss, settings) {
+  var sheet = ss.getSheetByName(settings.statusTab);
+  if (!sheet) { return; }
+  var note = 'rolled by this script, modified ' + MODIFIED;
+  var names = sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 1), 1)
+                   .getValues().map(function (r) { return String(r[0]).trim(); });
+  var row = names.indexOf(SCRIPT_ROW) + 1;
+  if (row === 0) {
+    sheet.appendRow([SCRIPT_ROW, new Date(), note]);
+    row = sheet.getLastRow();
+  } else {
+    sheet.getRange(row, 2).setValue(new Date());
+    sheet.getRange(row, 3).setValue(note);
+  }
+  //  The ends of this run, across every tab. A run that dropped nothing
+  //  leaves whatever the last one that did dropped.
+  if (ROLL_FIRST) {
+    sheet.getRange(row, DROPPED_FIRST_COL).setValue(ROLL_FIRST);
+    sheet.getRange(row, DROPPED_LAST_COL).setValue(ROLL_LAST);
+  }
 }
 
 /**
@@ -217,15 +420,34 @@ function columnNumber_(value) {
 }
 
 /** The status tab, created with a row per schedule tab if it is missing. */
-function ensureStatusTab_(ss, settings) {
+function ensureStatusTab_(ss, settings, preview) {
   var sheet = ss.getSheetByName(settings.statusTab);
+  //  A preview must leave the spreadsheet exactly as it found it, so it
+  //  neither makes the tab nor adds the rows and headings a roll would.
+  if (preview) { return sheet; }
   if (!sheet) {
     sheet = ss.insertSheet(settings.statusTab);
-    sheet.getRange(1, 1, 1, 3).setValues([['Tab', 'Last email sent', 'Note']]);
-    sheet.getRange(1, 1, 1, 3).setFontWeight('bold');
+    sheet.getRange(1, 1, 1, DROPPED_LAST_COL)
+         .setValues([['Tab', 'Last email sent', 'Note', DROPPED_FIRST_HEAD,
+                      DROPPED_LAST_HEAD]]);
+    sheet.getRange(1, 1, 1, DROPPED_LAST_COL).setFontWeight('bold');
     sheet.setColumnWidth(1, 160);
     sheet.setColumnWidth(2, 160);
     sheet.setColumnWidth(3, 420);
+    sheet.setColumnWidth(DROPPED_FIRST_COL, 140);
+    sheet.setColumnWidth(DROPPED_LAST_COL, 140);
+  } else if (String(sheet.getRange(1, 1).getValue()).trim() === 'Tab') {
+    //  A status tab the emailer made has the three columns it writes and a
+    //  heading row. Name the two columns this script adds, leaving any
+    //  heading already there alone.
+    var heads = sheet.getRange(1, DROPPED_FIRST_COL, 1, 2).getValues()[0];
+    if (!String(heads[0]).trim() && !String(heads[1]).trim()) {
+      sheet.getRange(1, DROPPED_FIRST_COL, 1, 2)
+           .setValues([[DROPPED_FIRST_HEAD, DROPPED_LAST_HEAD]])
+           .setFontWeight('bold');
+      sheet.setColumnWidth(DROPPED_FIRST_COL, 140);
+      sheet.setColumnWidth(DROPPED_LAST_COL, 140);
+    }
   }
   var names = sheet.getRange(1, 1, Math.max(sheet.getLastRow(), 1), 1)
                    .getValues().map(function (r) { return String(r[0]).trim(); });
@@ -299,6 +521,8 @@ function rollTab_(ss, tabName, settings, preview, report) {
   }
 
   var rolled = 0;
+  var firstDropped = null;
+  var lastDropped = null;
   while (rolled < MAX_ROLLS && startOfDay_(dates[0]) < cutoff) {
     var step = dayDifference_(dates[dates.length - 1], dates[dates.length - 2]);
     if (step < 1) { step = 7; }
@@ -327,11 +551,18 @@ function rollTab_(ss, tabName, settings, preview, report) {
       SpreadsheetApp.flush();
       report.push(tabName + ': dropped ' + dropped + ', added '
                   + formatDate_(ss, newDate));
+      if (!firstDropped) { firstDropped = dates[0]; }
+      lastDropped = dates[0];
     }
 
     dates.shift();
     dates.push(newDate);
     rolled++;
+  }
+
+  if (firstDropped) {
+    noteDropped_(firstDropped, lastDropped);
+    writeDropped_(ss, settings, tabName, firstDropped, lastDropped);
   }
 
   if (rolled === 0) {

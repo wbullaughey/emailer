@@ -243,7 +243,7 @@ option with several values has one in each of columns B, C and D:
 | `UNASSIGNED_TEXT` (Options tab) | shorter template for the same notice sent as a text. Without it, texts use the body of `UNASSIGNED_EMAIL`, which must also be given |
 | `--status-tab=NAME` | tab holding one row per schedule tab: its name in column A, the date and time the program last checked it in column B, updated on every check, and in column C a note with the build that is running (rewritten after each rebuild). The Apps Script that rolls the dates reads column B |
 | `UNASSIGNED_EARLY_DAYS` (Options tab) | how many days ahead the early warning goes out (default 10) |
-| `AGE_WEEKS` (Options tab) | weeks of passed dates the Apps Script that rolls the dates keeps before dropping a column; a column is a week, so it is also the number of passed columns kept. Left out, the script keeps 2. The program does not roll and makes no use of the value, but it reads the row rather than refusing it as an option nobody knows, and refuses anything that is not a whole number of one or more |
+| `AGE_WEEKS` (Options tab) | weeks of passed dates a Dynamic schedule keeps; a column is a week, so it is also the number of passed columns kept. Left out, 2. Once a day, after the reminders are out, the program drops the older columns and adds as many at the far end. The Apps Script in the spreadsheet reads the same row, so either can roll. Anything but a whole number of one or more is refused |
 | `UNASSIGNED_EARLY_EMAIL`, `UNASSIGNED_EARLY_TEXT` (Options tab) | in a Dynamic schedule, the earlier warning to everyone on the tab, `UNASSIGNED_EARLY_DAYS` ahead. In a Static schedule, what everyone on the schedule is told when a job has no box ticked, sent at `DAYS_BEFORE` and at most once a week per job; `UNASSIGNED_EARLY_DAYS` does not apply there. A Static schedule that sets no early templates tells everyone with the `UNASSIGNED` ones instead, as it did before, so these rows are optional |
 | `SUPERVISOR-1`, `SUPERVISOR-2`, … (Options tab) | **Dynamic schedules only.** One row per watched tab, numbered to match the `TAB-N` rows: who is told that nobody is scheduled for that tab's next date, with their name in column B and their email address in column C. The name is what the sent log records. A tab with no row of its own tells `ALERT_EMAIL` instead. The number must not exceed the tabs actually watched. On a Static schedule these rows are refused |
 | `SUPERVISOR` (Options tab) | **Static schedules only.** A Static schedule reads one tab, so it has one supervisor: the person told that nobody has ticked a job. Give the address alone in column B, or their name in column B and the address in column C. Without it `ALERT_EMAIL` is told. Everyone on the schedule is told as well, so anyone can take the job. On a Dynamic schedule this row is refused |
@@ -262,6 +262,8 @@ option with several values has one in each of columns B, C and D:
 | `--consent-column=COL` | column holding Yes once a volunteer has ticked the text consent box (default E). Row 2 must say Consent, or the sync is skipped |
 | `--dry-run` | for each person, show the email for their next date as it will read on the day it's sent (subject and body), even if that day is weeks away; send and record nothing |
 | `--once` | check once and exit (non-zero on any failure) |
+| `--roll-only` | roll each Dynamic schedule's dates on and send nothing at all, then exit: no reminders, no notices, no heartbeat, and the form responses are not read. Drops every date column more than `AGE_WEEKS` weeks past and adds as many at the far end, which is what a run that sends also does once a day; this is the command line's answer to the spreadsheet's own "Roll dates now". A Static schedule is left alone, its dates not being rolled. It goes ahead whether or not the dates were already rolled today, since it was asked for; rolling twice in a day drops nothing the first did not. With `--dry-run` it says what it would roll and changes nothing. It cannot be used with `--tell` or `--tell-redo`, which exist to send |
+| `--roll-what` | say what rolling would do and change nothing: a line for each column, naming the date it would remove and the one it would add and the columns they sit in, then one line listing all of each. The same as `--roll-only --dry-run`, under a name that cannot be mistyped into a real roll |
 | `--tell` | ask on standard input whether the message should go to all schedules; answered no, ask about each schedule in turn, so only those answered yes are told. Then read a one-off message from standard input — the first line is the subject, the rest the body, ending at a blank line or end of input — and send it once to each person on the chosen schedules' tabs by email, text or both as their Notification Preference asks, and exit. A question takes yes, y, true or t for yes and no, n, false or f for no; a blank line or the end of input takes the default shown in brackets, which is yes for all the schedules and no for each one asked about singly. An empty message is refused rather than sent, and the message is shown before anything goes out. It is saved in `tell-message.txt`, in the directory the program is run from, for `--tell-redo`; that file is not in the repository, being whatever was last sent. Honours consent and `--dry-run` the same way reminders do. With `--tell` only the spreadsheet URL and a return address are required; the columns take their defaults (name A, email B, phone C, preference D, consent E) and the date column and days-before are ignored |
 | `--tell-redo` | as `--tell`, but take the message from `tell-message.txt` rather than reading one. The schedules are still asked about. It is an error to give both `--tell` and `--tell-redo`, or to give `--tell-redo` when that file is missing or empty |
 | `--from=ADDRESS` | the return address for `--tell`, instead of giving it as the positional argument after the URL |
@@ -325,14 +327,43 @@ all; run `./launch_mailer.sh` instead, which installs a login agent in
 you log in and can read the Keychain. Run the daemon or the agent, not both, or
 everything is sent twice.
 
-## Rolling the dates (Apps Script)
+## Rolling the dates
 
-`apps-script/roll_dates.gs` keeps each tab the same length: once a date is
-more than `AGE_WEEKS` weeks past, its column is deleted and a new date is added
-at the far end. The dates are a week apart, so `AGE_WEEKS` is also the number
-of columns of passed dates kept: at 2 a date rolls away a fortnight after it
-passed, where the old month-based rule kept about four. It runs inside the
-spreadsheet on a weekly trigger, so it does not depend on this Mac.
+A Dynamic tab keeps the same length: once a date is more than `AGE_WEEKS`
+weeks past, its column is deleted and a new date is added at the far end. The
+dates are a week apart, so `AGE_WEEKS` is also the number of columns of passed
+dates kept: at 2 a date rolls away a fortnight after it passed, where the old
+month-based rule kept about four.
+
+**The program rolls them itself**, once a day for each tab, at the end of the
+run that checked it -- after the reminders have gone out, so a column is never
+taken away before the reminders that read it are sent. The once-a-day gate is
+a `roll <schedule> <tab>` line in the sent log, so a program that looks at a
+schedule every few minutes still moves the dates once. A dry run says what it
+would roll and changes nothing. Every date that goes and every date that
+comes is named in the log, a line for each column and then one for the roll:
+
+    Grocery Cards: removed 2026-11-15, added 2027-03-14 in column V
+    Grocery Cards: removed 2026-11-22, added 2027-03-21 in column V
+    Grocery Cards: removed 2026-11-15, 2026-11-22 and added 2027-03-14, 2027-03-21
+
+The dates it removed also go in the status tab, in the two columns below.
+
+A new column is added with the sheet's own "insert column" behaviour, so it
+takes its width, date format and checkboxes from the column to its left; the
+date in it is written as `=U1+7`, a formula counting from the date before it,
+so the row stays in step if the first date is ever changed by hand. The
+column that follows the one being deleted is written out as a plain value
+first, since it is usually such a formula and would otherwise be left counting
+from a cell that is no longer there. `Ada_Lib.Sheet.Delete_Columns` and
+`Insert_Columns` do the two edits.
+
+**`apps-script/roll_dates.gs` does the same job inside the spreadsheet**, from
+its `Schedule` menu or its own trigger, and reads the same `AGE_WEEKS` row. It
+is the way to roll a schedule by hand, and a standby for a stopped emailer.
+Running both is safe: whichever goes first leaves the other nothing to drop,
+since they share the same rule for what has passed. It runs inside the
+spreadsheet, so it does not depend on this Mac.
 
 It will not roll a tab whose entry in the status tab is more than a week old,
 since that means the emailer is not sending; otherwise a stopped emailer would
@@ -342,8 +373,35 @@ catch up.
 
 Install: Extensions > Apps Script, paste the file in, Save, run `rollDates`
 once to authorise it, then Triggers > Add trigger > `rollDates` > Time-driven >
-Week timer. The spreadsheet gets a **Schedule** menu with "Roll dates now" and
-"Show what rolling would do".
+Week timer. The spreadsheet gets a **Schedule** menu with "Roll dates now",
+"Show what rolling would do" and "Show settings", the last reporting what the
+Options tab came to and, for each tab, whether it would roll and why not. The
+menu is added when the spreadsheet is opened, so reload the tab after pasting
+in a new copy.
+
+The script carries the date it was last changed in `MODIFIED`, which
+`scriptModified()` returns and both menu reports name. A roll writes it into
+the status tab as well, in a `roll_dates.gs` row of its own -- the emailer
+keeps a row per schedule tab and leaves any other row alone -- so each
+spreadsheet says which copy of the script is installed in it. Every change to
+the file sets that date.
+
+A roll also records what it deleted, in two columns of the status tab past
+the three the emailer writes:
+
+| Column | Holds |
+| --- | --- |
+| D, `1st date dropped` | the first date that roll deleted |
+| E, `last date dropped` | the last date it deleted |
+
+Each schedule tab's row gets the dates that tab lost, and the `roll_dates.gs`
+row the span of the whole run. `rolledDates()` returns the same pair as
+`{first, last}`: the roll just made, or, when nothing has rolled in that
+execution, the last one recorded in the status tab, so it answers when run on
+its own from the editor. A roll that drops nothing leaves the columns alone,
+so they always name the last dates actually dropped rather than emptying on a
+quiet week. "Show what rolling would do" writes nothing at all -- not even
+the headings or a missing row.
 
 Everything that differs from one schedule to the next it reads from the
 spreadsheet's own Options tab, the rows the emailer reads: `TAB` or `TAB-1`,

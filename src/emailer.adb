@@ -128,10 +128,10 @@ procedure Emailer is
       Say ("  NOTIFY_START       TRUE to email ALERT_EMAIL on every start");
       Say ("  STATUS_TAB         tab to record when each schedule tab was"
            & " last checked");
-      Say ("  AGE_WEEKS          weeks of passed dates the Apps Script that"
-           & " rolls the dates keeps before dropping a column, one column"
-           & " being one week. This program does not roll and only checks"
-           & " the value (default 2, in the script)");
+      Say ("  AGE_WEEKS          weeks of passed dates a Dynamic schedule"
+           & " keeps, one column being one week. Once a day, after the"
+           & " reminders are out, the older columns are dropped and as many"
+           & " added at the end (default 2)");
       Say ("  UNASSIGNED_EMAIL   EMAIL_FILE, the"
            & " template for telling the alert recipients, or the first"
            & " person on the tab if neither alert is set, that nobody is"
@@ -200,6 +200,12 @@ procedure Emailer is
       Say ("  --dry-run          show each person's next email as it will be"
            & " sent, send nothing");
       Say ("  --once             check the schedule once, then exit");
+      Say ("  --roll-only        roll each Dynamic schedule's dates on and"
+           & " send nothing, then exit. Drops the columns more than"
+           & " AGE_WEEKS weeks past and adds as many at the end, which a"
+           & " run that sends also does once a day");
+      Say ("  --roll-what        say which dates rolling would remove and"
+           & " which it would add, and change nothing");
       Say ("  --tell             ask whether to send to all schedules, and if"
            & " not which ones, then read a subject line and message lines (up"
            & " to a blank line) from standard input, send it once to everyone"
@@ -263,6 +269,10 @@ procedure Emailer is
    Name_Column    : Ada_Lib.Sheet.Column_Type := 1;
    Email_Column   : Ada_Lib.Sheet.Column_Type := 1;
    Date_Column    : Ada_Lib.Sheet.Column_Type := 1;
+   --  Weeks of passed dates a Dynamic tab keeps before the program rolls
+   --  them away, one column being one week. Two when the Options tab says
+   --  nothing, which is what the Apps Script also defaults to.
+   Age_Weeks      : Positive := 2;
    Job_Column     : Natural := 0;   --  first job column (Static); 0: not given
    Days_Before    : Natural := 0;
 
@@ -587,6 +597,12 @@ procedure Emailer is
    --  comes from, so only one of them may be given.
    Tell           : Boolean := False;
    Tell_Redo      : Boolean := False;
+   --  --roll-only: move the dates on and send nothing at all, the command
+   --  line's answer to the spreadsheet's own "Roll dates now".
+   Roll_Only      : Boolean := False;
+   --  --roll-what: the same, but only saying which dates would go and which
+   --  would come, leaving the spreadsheet untouched.
+   Roll_What      : Boolean := False;
    Interval       : Duration := 600.0;
    Interval_Set   : Boolean := False;   --  INTERVAL row was given
    Fast_Set       : Boolean := False;   --  FAST row was given
@@ -919,11 +935,10 @@ procedure Emailer is
       elsif Name = "STATUS_TAB" then
          Status_Tab := To_Unbounded_String (Value);
       elsif Name = "AGE_WEEKS" then
-         --  Read by the Apps Script that rolls the dates, not by this
-         --  program, which sends from whatever dates it finds. Accepted here
-         --  so the row does not read as an option nobody knows, but checked,
-         --  since a typo would otherwise be found only by the script, a week
-         --  later and in a log nobody reads.
+         --  How many weeks of passed dates a Dynamic tab keeps. The program
+         --  drops the columns older than that once a day, after sending, and
+         --  the Apps Script in the spreadsheet reads the same row, so either
+         --  can do the rolling.
          declare
             Weeks : Integer;
          begin
@@ -931,11 +946,12 @@ procedure Emailer is
             if Weeks < 1 then
                raise Constraint_Error;
             end if;
+            Age_Weeks := Weeks;
          exception
             when others =>
                raise Usage_Error with
-                 "AGE_WEEKS, the weeks of passed dates the rolling script"
-                 & " keeps, needs a whole number of one or more, not """
+                 "AGE_WEEKS, the weeks of passed dates a schedule keeps,"
+                 & " needs a whole number of one or more, not """
                  & Value & """";
          end;
       elsif Name = "UNASSIGNED" then
@@ -1068,6 +1084,14 @@ procedure Emailer is
                Dry_Run := True;
             elsif A = "--once" then
                Once := True;
+            elsif A = "--roll-only" then
+               Roll_Only := True;
+               Once := True;
+            elsif A = "--roll-what" then
+               Roll_Only := True;
+               Roll_What := True;
+               Dry_Run := True;
+               Once := True;
             elsif A = "--tell" then
                Tell := True;
             elsif A = "--tell-redo" then
@@ -1089,6 +1113,12 @@ procedure Emailer is
          raise Usage_Error with "expected the Scheduler spreadsheet URL";
       end if;
 
+      if Roll_Only and then (Tell or else Tell_Redo) then
+         raise Usage_Error with
+           (if Roll_What then "--roll-what" else "--roll-only")
+           & " sends nothing, so it cannot be used with "
+           & (if Tell then "--tell" else "--tell-redo");
+      end if;
       if Tell and then Tell_Redo then
          raise Usage_Error with
            "--tell reads the message and --tell-redo sends the one already"
@@ -2865,6 +2895,339 @@ procedure Emailer is
       end loop;
    end Check_Events;
 
+   ---------------------------------------------------------------------
+   --  Rolling a Dynamic schedule's dates
+   ---------------------------------------------------------------------
+
+   --  A cap on one run, so a tab whose dates stopped being looked after a
+   --  year ago is not rewritten column by column in a single pass; the next
+   --  day's run takes the next twelve.
+   Max_Rolls : constant := 12;
+
+   --  The two columns of the status tab, past the three Record_Send writes,
+   --  that say what the last roll dropped. The Apps Script in the
+   --  spreadsheet writes the same two, so a sheet reads the same whichever
+   --  of them rolled it.
+   Dropped_First_Column : constant Ada_Lib.Sheet.Column_Type := 4;
+   Dropped_Last_Column  : constant Ada_Lib.Sheet.Column_Type := 5;
+
+   --  Note in the status tab which dates the roll just dropped.
+   procedure Record_Rolled (Book        : Ada_Lib.Sheet.Spreadsheet_Type;
+                            Tab         : String;
+                            First, Last : Schedule_Dates.Day_Number)
+   is
+      use Ada_Lib.Sheet;
+      Status : constant Handle_Type := Open (Book, To_String (Status_Tab));
+      Data   : constant Grid_Type := Read_All (Status, Formatted);
+      Row    : Natural := 0;
+   begin
+      for R in 1 .. Row_Count (Data) loop
+         if Trim (Cell (Data, R, 1)) = Tab then
+            Row := R;
+            exit;
+         end if;
+      end loop;
+      if Row = 0 then
+         --  Record_Send makes the row; nothing to write to until it has.
+         return;
+      end if;
+      --  Name the two columns, on a tab that has a heading row and nothing
+      --  in them yet, so they do not read as two columns of bare dates.
+      if Trim (Cell (Data, 1, 1)) = "Tab"
+        and then Trim (Cell (Data, 1, Dropped_First_Column)) = ""
+        and then Trim (Cell (Data, 1, Dropped_Last_Column)) = ""
+      then
+         Write (Status, 1, Dropped_First_Column, "1st date dropped");
+         Write (Status, 1, Dropped_Last_Column, "last date dropped");
+      end if;
+      Write (Status, Row, Dropped_First_Column,
+             Schedule_Dates.Iso_Image (First));
+      Write (Status, Row, Dropped_Last_Column,
+             Schedule_Dates.Iso_Image (Last));
+   exception
+      when E : others =>
+         Log (Tab & ": could not record the rolled dates in """
+              & To_String (Status_Tab) & """: " & Exception_Message (E));
+   end Record_Rolled;
+
+   --  Drop every date column more than AGE_WEEKS weeks past and add one at
+   --  the end for each dropped, so the tab always shows the same span of
+   --  weeks. The Apps Script bound to the spreadsheet does the same from its
+   --  menu or its own trigger; this runs once a day, after the reminders
+   --  have gone out, so a column is never taken away before the reminders
+   --  that read it are sent.
+   --
+   --  Data is the tab as it was read before sending. Everything needed is
+   --  taken out of it first, because it is stale the moment a column goes.
+   procedure Roll_Dates (Book     : Ada_Lib.Sheet.Spreadsheet_Type;
+                         Schedule : Ada_Lib.Sheet.Handle_Type;
+                         Data     : Ada_Lib.Sheet.Grid_Type)
+   is
+      use Ada_Lib.Sheet;
+      use type Schedule_Dates.Day_Number;
+
+      Tab      : constant String := Tab_Name (Schedule);
+      Today    : constant Schedule_Dates.Day_Number := Schedule_Dates.Today;
+      Cutoff   : constant Schedule_Dates.Day_Number :=
+        Today - Schedule_Dates.Day_Number (Age_Weeks) * 7;
+      --  One roll a day, however often the program looks at the schedule.
+      Key      : constant String :=
+        "roll " & To_String (Schedule_Name) & " " & Tab;
+      Date_Row : Natural := 0;
+
+   begin
+      if Status_Tab = Null_Unbounded_String then
+         --  Without the status tab there is nowhere to say what was
+         --  dropped, and the schedule is not set up for rolling.
+         if Roll_Only then
+            Log (Tab & ": the Options tab names no STATUS_TAB, so there is"
+                 & " nowhere to record a roll; not rolling");
+         end if;
+         return;
+      end if;
+
+      --  The date row is the first row whose cell in the date column reads
+      --  as a date: row 1 in every schedule so far, found rather than
+      --  assumed.
+      for Row in 1 .. Natural'Min (5, Row_Count (Data)) loop
+         declare
+            Valid : Boolean;
+            Date  : Schedule_Dates.Day_Number;
+         begin
+            Schedule_Dates.Parse
+              (Trim (Cell (Data, Row, Date_Column)), Valid, Date);
+            if Valid then
+               Date_Row := Row;
+               exit;
+            end if;
+         end;
+      end loop;
+
+      if Date_Row = 0 then
+         Log (Tab & ": no dates in column " & To_Letters (Date_Column)
+              & ", so not rolling");
+         return;
+      end if;
+
+      declare
+         --  The run of dates, and the serial number behind each. Room for
+         --  the dates found and every one a single run could add.
+         type Column_Date is record
+            Date     : Schedule_Dates.Day_Number;
+            Time     : Schedule_Dates.Minute_Number := 0;
+            Has_Time : Boolean := False;
+         end record;
+
+         --  A date written back the way the sheet reads one, so the cell
+         --  shows a date: 2026-12-06 09:30. The time matters, since
+         --  HOURS_BEFORE reminders read it out of the same cell.
+         function Date_Text (Item : Column_Date) return String is
+            Hour   : constant Natural := Item.Time / 60;
+            Minute : constant Natural := Item.Time mod 60;
+            function Two (Value : Natural) return String is
+              ((if Value < 10 then "0" else "")
+               & Trim (Natural'Image (Value)));
+         begin
+            return Schedule_Dates.Iso_Image (Item.Date)
+              & (if Item.Has_Time
+                 then " " & Two (Hour) & ":" & Two (Minute) else "");
+         end Date_Text;
+         Dates  : array (1 .. Column_Count (Data, Date_Row)
+                              + Max_Rolls + 1) of Column_Date;
+         First  : Positive := 1;
+         Last   : Natural := 0;
+         Drop   : Natural := 0;
+         --  The rows a checkbox belongs in, so the added column starts
+         --  unticked in each of them, as the deleted one was.
+         People : array (1 .. Row_Count (Data)) of Boolean :=
+           (others => False);
+      begin
+         for Column in Date_Column .. Column_Type (Column_Count
+                                                     (Data, Date_Row))
+         loop
+            declare
+               Text  : constant String := Trim (Cell (Data, Date_Row, Column));
+               Valid : Boolean;
+               Date  : Schedule_Dates.Day_Number;
+            begin
+               Schedule_Dates.Parse (Text, Valid, Date);
+               exit when not Valid;
+               Last := Last + 1;
+               Dates (Last).Date := Date;
+               Schedule_Dates.Parse_Time
+                 (Text, Dates (Last).Has_Time, Dates (Last).Time);
+            end;
+         end loop;
+
+         if Last - First < 1 then
+            Log (Tab & ": fewer than two dates in row"
+                 & Natural'Image (Date_Row) & ", so not rolling");
+            return;
+         end if;
+
+         while Drop < Max_Rolls
+           and then Drop < Last - First
+           and then Dates (First + Drop).Date < Cutoff
+         loop
+            Drop := Drop + 1;
+         end loop;
+
+         if Drop = 0 then
+            if Roll_Only then
+               --  Asked for a roll, so say why there is not one, as the
+               --  spreadsheet's own menu does.
+               Log (Tab & ": nothing to roll; the oldest date is "
+                    & Schedule_Dates.Iso_Image (Dates (First).Date)
+                    & " and dates are kept until "
+                    & Schedule_Dates.Iso_Image (Cutoff));
+            end if;
+            return;
+         end if;
+
+         if not Dry_Run and then not Roll_Only
+           and then Sent.Sent_Since (Key, Today)
+         then
+            --  Already rolled today. The program looks at a schedule every
+            --  few minutes; the dates move once a day. --roll-only and
+            --  --roll-what were asked for it, so they go ahead whatever the
+            --  log says; rolling twice in a day drops nothing the first did
+            --  not, since the cutoff has not moved.
+            return;
+         end if;
+
+         for Row in 1 .. Row_Count (Data) loop
+            People (Row) := Looks_Like_Address
+              (Trim (Cell (Data, Row, Email_Column)));
+         end loop;
+
+         declare
+            Dropped_First : constant Schedule_Dates.Day_Number :=
+              Dates (First).Date;
+            Dropped_Last  : Schedule_Dates.Day_Number := Dates (First).Date;
+            --  Every date going and every one coming, for one line at the
+            --  end that says what the roll comes to.
+            Removed       : Unbounded_String;
+            Added         : Unbounded_String;
+
+            procedure Note (List : in out Unbounded_String;
+                            Date : Schedule_Dates.Day_Number) is
+            begin
+               if List /= Null_Unbounded_String then
+                  Append (List, ", ");
+               end if;
+               Append (List, Schedule_Dates.Iso_Image (Date));
+            end Note;
+
+         begin
+            for Each in 1 .. Drop loop
+               declare
+                  Step     : Integer :=
+                    Integer (Dates (Last).Date - Dates (Last - 1).Date);
+                  New_Date : Schedule_Dates.Day_Number;
+                  --  Where the dates end once the oldest column has gone.
+                  Last_Col : Column_Type;
+               begin
+                  if Step < 1 then
+                     Step := 7;
+                  end if;
+                  New_Date := Dates (Last).Date
+                    + Schedule_Dates.Day_Number (Step);
+
+                  if Dry_Run then
+                     Log (Tab & ": would remove "
+                          & Schedule_Dates.Iso_Image (Dates (First).Date)
+                          & " from column " & To_Letters (Date_Column)
+                          & " and add "
+                          & Schedule_Dates.Iso_Image (New_Date)
+                          & " at column "
+                          & To_Letters (Date_Column
+                                          + Column_Type (Last - First)));
+                  else
+                     --  The next column's date may be a formula counting
+                     --  from the one about to go. Write what it comes to as
+                     --  a plain value first, or deleting leaves it counting
+                     --  from a cell that is not there.
+                     Write (Schedule, Date_Row, Date_Column + 1,
+                            Date_Text (Dates (First + 1)));
+
+                     Delete_Columns (Schedule, Date_Column);
+                     Last_Col := Date_Column
+                       + Column_Type (Last - First) - 1;
+                     Insert_Columns (Schedule, Last_Col + 1);
+                     --  A formula counting from the date before it, as the
+                     --  Apps Script writes, so the row stays in step if the
+                     --  first date is ever changed by hand.
+                     Write (Schedule, Date_Row, Last_Col + 1,
+                            "=" & To_Letters (Last_Col)
+                            & Trim (Natural'Image (Date_Row))
+                            & "+" & Trim (Integer'Image (Step)));
+                     --  The added column starts unticked, and with the
+                     --  checkboxes themselves: an inserted column takes the
+                     --  look of its neighbour but not its data validation,
+                     --  and without that the ticks show as the words TRUE
+                     --  and FALSE.
+                     declare
+                        First_Person : Natural := 0;
+                        Last_Person  : Natural := 0;
+                     begin
+                        for Row in People'Range loop
+                           if People (Row) then
+                              if First_Person = 0 then
+                                 First_Person := Row;
+                              end if;
+                              Last_Person := Row;
+                              Write (Schedule, Row_Type (Row), Last_Col + 1,
+                                     "FALSE");
+                           end if;
+                        end loop;
+                        if First_Person > 0 then
+                           Set_Checkboxes
+                             (Schedule, Last_Col + 1,
+                              Row_Type (First_Person), Row_Type (Last_Person));
+                        end if;
+                     end;
+
+                     Log (Tab & ": removed "
+                          & Schedule_Dates.Iso_Image (Dates (First).Date)
+                          & ", added " & Schedule_Dates.Iso_Image (New_Date)
+                          & " in column " & To_Letters (Last_Col + 1));
+                  end if;
+
+                  Note (Removed, Dates (First).Date);
+                  Note (Added, New_Date);
+                  Dropped_Last := Dates (First).Date;
+                  Last := Last + 1;
+                  Dates (Last) :=
+                    (Date     => New_Date,
+                     Time     => Dates (Last - 1).Time,
+                     Has_Time => Dates (Last - 1).Has_Time);
+                  First := First + 1;
+               end;
+            end loop;
+
+            --  What the roll comes to, in one line: the program may be
+            --  rolling several tabs, and the detail above is a line each.
+            Log (Tab & (if Dry_Run then ": would remove " else ": removed ")
+                 & To_String (Removed)
+                 & (if Dry_Run then " and add " else " and added ")
+                 & To_String (Added));
+
+            if not Dry_Run then
+               Sent.Add (Key, "-",
+                         "rolled " & Schedule_Dates.Iso_Image (Dropped_First)
+                         & " to " & Schedule_Dates.Iso_Image (Dropped_Last)
+                         & " away");
+               Record_Rolled (Book, Tab, Dropped_First, Dropped_Last);
+            end if;
+         end;
+      end;
+   exception
+      when E : others =>
+         Log (Tab & ": could not roll the dates: " & Exception_Message (E));
+         Note_Problem (Tab & ": could not roll the dates: "
+                       & Exception_Message (E));
+   end Roll_Dates;
+
    procedure Check_Schedule (Book     : Ada_Lib.Sheet.Spreadsheet_Type;
                              Schedule : Ada_Lib.Sheet.Handle_Type;
                              Messages : Message_Set;
@@ -3444,6 +3807,9 @@ procedure Emailer is
       if not Dry_Run and then Status_Tab /= Null_Unbounded_String then
          Record_Send (Book, Tab);
       end if;
+      --  Last, once the reminders are out: the dates move only after
+      --  everything that reads them has been read.
+      Roll_Dates (Book, Schedule, Data);
       if Failed > 0 and then Once then
          Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
       end if;
@@ -3828,6 +4194,7 @@ procedure Emailer is
       Name_Column     : Ada_Lib.Sheet.Column_Type;
       Email_Column    : Ada_Lib.Sheet.Column_Type;
       Date_Column     : Ada_Lib.Sheet.Column_Type;
+      Age_Weeks       : Positive;
       Job_Column      : Natural;
       Days_Before     : Natural;
       Hours_Before    : Natural;
@@ -3879,6 +4246,7 @@ procedure Emailer is
       Target.Name_Column := Name_Column;
       Target.Email_Column := Email_Column;
       Target.Date_Column := Date_Column;
+      Target.Age_Weeks := Age_Weeks;
       Target.Job_Column := Job_Column;
       Target.Days_Before := Days_Before;
       Target.Hours_Before := Hours_Before;
@@ -3926,6 +4294,7 @@ procedure Emailer is
       Name_Column := Source.Name_Column;
       Email_Column := Source.Email_Column;
       Date_Column := Source.Date_Column;
+      Age_Weeks := Source.Age_Weeks;
       Job_Column := Source.Job_Column;
       Days_Before := Source.Days_Before;
       Hours_Before := Source.Hours_Before;
@@ -4223,18 +4592,34 @@ procedure Emailer is
                Schedule : constant Ada_Lib.Sheet.Handle_Type :=
                  Ada_Lib.Sheet.Open (Book, Wanted);
             begin
-               Sync_From_Responses (Schedule);
-               Tab_Supervisor := Setting.Supervisor;
-               Tab_Supervisor_Name := Setting.Supervisor_Name;
-               Tab_Supervisor_Phone := Setting.Supervisor_Phone;
-               case Mode is
-                  when Dynamic =>
-                     Check_Schedule (Book, Schedule, Setting.Template,
-                                     Setting.Template_On_Day);
-                  when Static =>
-                     Check_Jobs (Book, Schedule, Setting.Template,
-                                 Setting.Template_On_Day);
-               end case;
+               if Roll_Only then
+                  --  Nothing is read from the form responses and nothing is
+                  --  sent: a Static schedule's dates are not rolled at all,
+                  --  so it is simply left alone.
+                  case Mode is
+                     when Dynamic =>
+                        Roll_Dates
+                          (Book, Schedule,
+                           Ada_Lib.Sheet.Read_All
+                             (Schedule, Ada_Lib.Sheet.Unformatted));
+                     when Static =>
+                        Log (Wanted & ": a Static schedule's dates are not"
+                             & " rolled");
+                  end case;
+               else
+                  Sync_From_Responses (Schedule);
+                  Tab_Supervisor := Setting.Supervisor;
+                  Tab_Supervisor_Name := Setting.Supervisor_Name;
+                  Tab_Supervisor_Phone := Setting.Supervisor_Phone;
+                  case Mode is
+                     when Dynamic =>
+                        Check_Schedule (Book, Schedule, Setting.Template,
+                                        Setting.Template_On_Day);
+                     when Static =>
+                        Check_Jobs (Book, Schedule, Setting.Template,
+                                    Setting.Template_On_Day);
+                  end case;
+               end if;
             end;
          exception
             when E : others =>
@@ -4261,11 +4646,13 @@ procedure Emailer is
          end if;
       end;
 
-      Notify_Form_Mismatches (Book);
       Settle_Problems;
-      Send_Start_Notice;
-      Report_Problems (Book);
-      Send_Heartbeat (Book);
+      if not Roll_Only then
+         Notify_Form_Mismatches (Book);
+         Send_Start_Notice;
+         Report_Problems (Book);
+         Send_Heartbeat (Book);
+      end if;
    end Run_Schedule;
 
    --  One check of one schedule, done the way its Mode says.
@@ -4369,11 +4756,15 @@ begin
                  & Natural'Image (Days_Before)
                  & " days before each job's day of the week");
       end case;
-      Send_Start_Notice;
+      if not Roll_Only then
+         Send_Start_Notice;
+      end if;
       Save (Each);
    end loop;
    Log_Prefix := Null_Unbounded_String;
-   Send_System_Start_Notice;
+   if not Roll_Only then
+      Send_System_Start_Notice;
+   end if;
 
    Cycles :
    loop
@@ -4381,8 +4772,10 @@ begin
          Check (Each);
       end loop;
       Log_Prefix := Null_Unbounded_String;
-      Send_System_Start_Notice;
-      Send_System_Heartbeat;
+      if not Roll_Only then
+         Send_System_Start_Notice;
+         Send_System_Heartbeat;
+      end if;
       exit Cycles when Once;
       delay Interval;
    end loop Cycles;
