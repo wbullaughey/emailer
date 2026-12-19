@@ -271,7 +271,7 @@ procedure Emailer is
    Date_Column    : Ada_Lib.Sheet.Column_Type := 1;
    --  Weeks of passed dates a Dynamic tab keeps before the program rolls
    --  them away, one column being one week. Two when the Options tab says
-   --  nothing, which is what the Apps Script also defaults to.
+   --  nothing.
    Age_Weeks      : Positive := 2;
    Job_Column     : Natural := 0;   --  first job column (Static); 0: not given
    Days_Before    : Natural := 0;
@@ -430,11 +430,9 @@ procedure Emailer is
    Early_Days     : Natural := 10;
 
    --  Tab holding one row per schedule tab: its name in column A and the
-   --  date of the last email sent for it in column B. In a Dynamic schedule
-   --  the Apps Script that rolls the dates reads this and stops rolling when
-   --  it goes stale, so renaming the tab there means renaming it in the
-   --  script as well. A Static schedule's dates are not rolled, so nothing
-   --  outside this program reads its status tab.
+   --  date of the last email sent for it in column B. A Dynamic schedule
+   --  gets the dates its last roll dropped as well, in columns D and E.
+   --  Nothing outside this program reads it.
    Status_Tab : Unbounded_String;
 
    --  Where to report failures, at most once a day. Email is off unless
@@ -936,9 +934,7 @@ procedure Emailer is
          Status_Tab := To_Unbounded_String (Value);
       elsif Name = "AGE_WEEKS" then
          --  How many weeks of passed dates a Dynamic tab keeps. The program
-         --  drops the columns older than that once a day, after sending, and
-         --  the Apps Script in the spreadsheet reads the same row, so either
-         --  can do the rolling.
+         --  drops the columns older than that once a day, after sending.
          declare
             Weeks : Integer;
          begin
@@ -1138,7 +1134,7 @@ procedure Emailer is
    end Parse_Command_Line;
 
    --  How a schedule is laid out. Dynamic: date columns that slide forward,
-   --  rolled by the Apps Script. Static: one column per job; the job's own
+   --  rolled by Roll_Dates. Static: one column per job; the job's own
    --  tab gives its description and the day of the week it is done.
    type Schedule_Mode is (Dynamic, Static);
 
@@ -2905,9 +2901,10 @@ procedure Emailer is
    Max_Rolls : constant := 12;
 
    --  The two columns of the status tab, past the three Record_Send writes,
-   --  that say what the last roll dropped. The Apps Script in the
-   --  spreadsheet writes the same two, so a sheet reads the same whichever
-   --  of them rolled it.
+   --  that say what the last roll dropped. A schedule that was rolled by
+   --  the retired Apps Script already has them, under the headings it
+   --  wrote, which is why Record_Rolled writes headings only into cells
+   --  that are empty.
    Dropped_First_Column : constant Ada_Lib.Sheet.Column_Type := 4;
    Dropped_Last_Column  : constant Ada_Lib.Sheet.Column_Type := 5;
 
@@ -2952,10 +2949,8 @@ procedure Emailer is
 
    --  Drop every date column more than AGE_WEEKS weeks past and add one at
    --  the end for each dropped, so the tab always shows the same span of
-   --  weeks. The Apps Script bound to the spreadsheet does the same from its
-   --  menu or its own trigger; this runs once a day, after the reminders
-   --  have gone out, so a column is never taken away before the reminders
-   --  that read it are sent.
+   --  weeks. This runs once a day, after the reminders have gone out, so a
+   --  column is never taken away before the reminders that read it are sent.
    --
    --  Data is the tab as it was read before sending. Everything needed is
    --  taken out of it first, because it is stale the moment a column goes.
@@ -3154,9 +3149,9 @@ procedure Emailer is
                      Last_Col := Date_Column
                        + Column_Type (Last - First) - 1;
                      Insert_Columns (Schedule, Last_Col + 1);
-                     --  A formula counting from the date before it, as the
-                     --  Apps Script writes, so the row stays in step if the
-                     --  first date is ever changed by hand.
+                     --  A formula counting from the date before it, so the
+                     --  row stays in step if the first date is ever changed
+                     --  by hand.
                      Write (Schedule, Date_Row, Last_Col + 1,
                             "=" & To_Letters (Last_Col)
                             & Trim (Natural'Image (Date_Row))
