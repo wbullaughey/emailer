@@ -8,20 +8,23 @@
 OUT="$HOME/.emailer/emailer.out"
 PLIST=/Library/LaunchDaemons/local.emailer.plist
 
-# Start the log afresh, before anything else, so what is left in it is this
-# run and nothing earlier; launchd creates the file again when it starts the
-# program. Nothing of the run being replaced is kept, so read it before
-# restarting if it failed. A process still holding the file open goes on
-# writing to the deleted copy until launchd kills it, which is why this
-# belongs at the top of a restart and nowhere else.
-rm -f "$OUT"
-
 if [ ! -f "$PLIST" ]; then
    echo "The daemon is not installed. See the README, 'Running at boot'." >&2
    exit 1
 fi
 
 echo "Restarting the emailer daemon (this asks for your password)..."
+
+# Start the log afresh, as late as this can be done: the file then holds the
+# run about to start and nothing earlier, and launchd creates it again as it
+# starts the program. Waiting until here means the script's own refusals --
+# no daemon installed -- leave the last run's log to read; a password refused
+# at the prompt above, or a launchctl that fails, still takes it, there being
+# no way to delete the file between the password and the start. The program
+# being replaced holds the deleted file open for the moment before launchd
+# kills it, and writes to a copy that is already gone.
+rm -f "$OUT"
+
 if launchctl print system/local.emailer > /dev/null 2>&1; then
    sudo launchctl kickstart -k system/local.emailer || exit 1
 else
