@@ -342,8 +342,16 @@ once to authorise it, then Triggers > Add trigger > `rollDates` > Time-driven >
 Week timer. The spreadsheet gets a **Schedule** menu with "Roll dates now" and
 "Show what rolling would do".
 
-The constants at the top (tab names, `FIRST_DATE_COL`, `FIRST_PERSON_ROW`,
-`STALE_DAYS`, `AGE_MONTHS`) must match the sheet's layout.
+Everything that differs from one schedule to the next it reads from the
+spreadsheet's own Options tab, the rows the emailer reads: `TAB` or `TAB-1`,
+`TAB-2`, … for the tabs to roll, `FIRST_DATE_COLUMN`, `EMAIL_COLUMN` and
+`STATUS_TAB`. Names are matched as the emailer matches them, ignoring case and
+reading a hyphen as an underscore. So the file is the same in every schedule
+and a pasted copy cannot drift away from the sheet it rolls; it refuses to roll
+rather than guess when a row it needs is missing, and a Static schedule, which
+has `FIRST_JOB_COLUMN` instead, is told it has no dates to roll. Only the
+layout constants that are the same everywhere remain in the file:
+`FIRST_PERSON_ROW`, `DATE_ROW`, `STALE_DAYS`, `AGE_MONTHS` and `MAX_ROLLS`.
 
 ## Testing without the real services
 
