@@ -8,6 +8,14 @@
 OUT="$HOME/.emailer/emailer.out"
 PLIST=/Library/LaunchDaemons/local.emailer.plist
 
+# Start the log afresh, before anything else, so what is left in it is this
+# run and nothing earlier; launchd creates the file again when it starts the
+# program. Nothing of the run being replaced is kept, so read it before
+# restarting if it failed. A process still holding the file open goes on
+# writing to the deleted copy until launchd kills it, which is why this
+# belongs at the top of a restart and nowhere else.
+rm -f "$OUT"
+
 if [ ! -f "$PLIST" ]; then
    echo "The daemon is not installed. See the README, 'Running at boot'." >&2
    exit 1
