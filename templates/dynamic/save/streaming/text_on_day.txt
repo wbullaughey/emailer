@@ -1,1 +1,0 @@
-@_name_@, you are scheduled to do the @_tab_@ on @_short_@. Can't make it? Text @_supervisor.name_@ @_supervisor.phone_@. Reply STOP to stop texts.

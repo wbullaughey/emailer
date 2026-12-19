@@ -61,3 +61,8 @@ tell.txt
 # ...except the Finder's clutter, re-ignored since the line above undoes the
 # .DS_Store rules further up.
 templates/**/.DS_Store
+
+# ...and except templates/dynamic/save, where the wording a schedule used to
+# have is kept on the Mac after its folder was emptied. The history holds
+# those files, so the repository does not need them twice.
+templates/dynamic/save/
