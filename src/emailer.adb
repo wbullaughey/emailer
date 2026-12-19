@@ -128,6 +128,10 @@ procedure Emailer is
       Say ("  NOTIFY_START       TRUE to email ALERT_EMAIL on every start");
       Say ("  STATUS_TAB         tab to record when each schedule tab was"
            & " last checked");
+      Say ("  AGE_WEEKS          weeks of passed dates the Apps Script that"
+           & " rolls the dates keeps before dropping a column, one column"
+           & " being one week. This program does not roll and only checks"
+           & " the value (default 2, in the script)");
       Say ("  UNASSIGNED_EMAIL   EMAIL_FILE, the"
            & " template for telling the alert recipients, or the first"
            & " person on the tab if neither alert is set, that nobody is"
@@ -914,6 +918,26 @@ procedure Emailer is
          end;
       elsif Name = "STATUS_TAB" then
          Status_Tab := To_Unbounded_String (Value);
+      elsif Name = "AGE_WEEKS" then
+         --  Read by the Apps Script that rolls the dates, not by this
+         --  program, which sends from whatever dates it finds. Accepted here
+         --  so the row does not read as an option nobody knows, but checked,
+         --  since a typo would otherwise be found only by the script, a week
+         --  later and in a log nobody reads.
+         declare
+            Weeks : Integer;
+         begin
+            Weeks := Integer'Value (Value);
+            if Weeks < 1 then
+               raise Constraint_Error;
+            end if;
+         exception
+            when others =>
+               raise Usage_Error with
+                 "AGE_WEEKS, the weeks of passed dates the rolling script"
+                 & " keeps, needs a whole number of one or more, not """
+                 & Value & """";
+         end;
       elsif Name = "UNASSIGNED" then
          raise Usage_Error with
            "UNASSIGNED is now two rows: UNASSIGNED_EMAIL for the email file"

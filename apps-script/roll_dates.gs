@@ -2,7 +2,8 @@
  * Rolls the date columns of each schedule tab: once a date is more than
  * AGE_WEEKS weeks past, its column is deleted and a new date is added at the
  * far end, so each tab keeps the same number of dates. The dates are a week
- * apart, so AGE_WEEKS is also how many columns of passed dates are kept.
+ * apart, so AGE_WEEKS, which the Options tab gives, is also how many columns
+ * of passed dates are kept.
  *
  * Every setting that differs from one schedule to the next is read from the
  * spreadsheet's own Options tab, the same rows the emailer reads, so this
@@ -13,6 +14,8 @@
  *   FIRST_DATE_COLUMN          the first column of dates, as a letter
  *   EMAIL_COLUMN               used to find the last person's row
  *   STATUS_TAB                 the tab the emailer records its checks in
+ *   AGE_WEEKS                  weeks of passed dates to keep, one column
+ *                              being one week (DEFAULT_AGE_WEEKS if absent)
  *
  * Option names are read as the emailer reads them: case is ignored and a
  * hyphen counts as an underscore, so "tab-1" and "TAB_1" are one row. A row
@@ -39,8 +42,9 @@ var OPTIONS_TAB     = 'Options';
 var DATE_ROW        = 1;   // row holding the dates
 var FIRST_PERSON_ROW = 3;  // first row holding a person
 var STALE_DAYS      = 7;   // stop rolling if no email for this long
-var AGE_WEEKS       = 2;   // columns of passed dates to keep before rolling,
-                           // one column being one week
+//  Columns of passed dates to keep before rolling, one column being one
+//  week, for a sheet whose Options tab has no AGE_WEEKS row.
+var DEFAULT_AGE_WEEKS = 2;
 var MAX_ROLLS       = 12;  // most columns to roll in one run
 
 function onOpen() {
@@ -144,11 +148,26 @@ function readSettings_(ss, report) {
     return null;
   }
 
+  //  How many passed columns to keep. Left out, the sheet gets the default;
+  //  given as anything but a whole number of one or more, nothing is rolled,
+  //  since both reading it as the default and rounding it would throw away
+  //  columns the sheet asked to keep.
+  var ageWeeks = DEFAULT_AGE_WEEKS;
+  if (options.age_weeks) {
+    ageWeeks = Number(options.age_weeks);
+    if (!(ageWeeks >= 1) || ageWeeks !== Math.floor(ageWeeks)) {
+      report.push('AGE_WEEKS is "' + options.age_weeks + '", which is not a'
+                  + ' whole number of weeks of one or more');
+      return null;
+    }
+  }
+
   return {
     tabs: tabs,
     firstDateCol: firstDateCol,
     emailCol: emailCol,
-    statusTab: options.status_tab
+    statusTab: options.status_tab,
+    ageWeeks: ageWeeks
   };
 }
 
@@ -271,7 +290,7 @@ function rollTab_(ss, tabName, settings, preview, report) {
   //  A date is rolled away once it is more than AGE_WEEKS weeks past, which
   //  with a column a week is the same as keeping that many passed columns.
   var cutoff = new Date(today.getFullYear(), today.getMonth(),
-                        today.getDate() - AGE_WEEKS * 7);
+                        today.getDate() - settings.ageWeeks * 7);
   var dates = dateColumns_(sheet, settings);
   if (dates.length < 2) {
     report.push(tabName + ': fewer than two dates in row ' + DATE_ROW

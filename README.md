@@ -243,6 +243,7 @@ option with several values has one in each of columns B, C and D:
 | `UNASSIGNED_TEXT` (Options tab) | shorter template for the same notice sent as a text. Without it, texts use the body of `UNASSIGNED_EMAIL`, which must also be given |
 | `--status-tab=NAME` | tab holding one row per schedule tab: its name in column A, the date and time the program last checked it in column B, updated on every check, and in column C a note with the build that is running (rewritten after each rebuild). The Apps Script that rolls the dates reads column B |
 | `UNASSIGNED_EARLY_DAYS` (Options tab) | how many days ahead the early warning goes out (default 10) |
+| `AGE_WEEKS` (Options tab) | weeks of passed dates the Apps Script that rolls the dates keeps before dropping a column; a column is a week, so it is also the number of passed columns kept. Left out, the script keeps 2. The program does not roll and makes no use of the value, but it reads the row rather than refusing it as an option nobody knows, and refuses anything that is not a whole number of one or more |
 | `UNASSIGNED_EARLY_EMAIL`, `UNASSIGNED_EARLY_TEXT` (Options tab) | in a Dynamic schedule, the earlier warning to everyone on the tab, `UNASSIGNED_EARLY_DAYS` ahead. In a Static schedule, what everyone on the schedule is told when a job has no box ticked, sent at `DAYS_BEFORE` and at most once a week per job; `UNASSIGNED_EARLY_DAYS` does not apply there. A Static schedule that sets no early templates tells everyone with the `UNASSIGNED` ones instead, as it did before, so these rows are optional |
 | `SUPERVISOR-1`, `SUPERVISOR-2`, … (Options tab) | **Dynamic schedules only.** One row per watched tab, numbered to match the `TAB-N` rows: who is told that nobody is scheduled for that tab's next date, with their name in column B and their email address in column C. The name is what the sent log records. A tab with no row of its own tells `ALERT_EMAIL` instead. The number must not exceed the tabs actually watched. On a Static schedule these rows are refused |
 | `SUPERVISOR` (Options tab) | **Static schedules only.** A Static schedule reads one tab, so it has one supervisor: the person told that nobody has ticked a job. Give the address alone in column B, or their name in column B and the address in column C. Without it `ALERT_EMAIL` is told. Everyone on the schedule is told as well, so anyone can take the job. On a Dynamic schedule this row is refused |
@@ -347,13 +348,15 @@ Week timer. The spreadsheet gets a **Schedule** menu with "Roll dates now" and
 Everything that differs from one schedule to the next it reads from the
 spreadsheet's own Options tab, the rows the emailer reads: `TAB` or `TAB-1`,
 `TAB-2`, … for the tabs to roll, `FIRST_DATE_COLUMN`, `EMAIL_COLUMN` and
-`STATUS_TAB`. Names are matched as the emailer matches them, ignoring case and
+`STATUS_TAB` and `AGE_WEEKS`. Names are matched as the emailer matches them,
+ignoring case and
 reading a hyphen as an underscore. So the file is the same in every schedule
 and a pasted copy cannot drift away from the sheet it rolls; it refuses to roll
 rather than guess when a row it needs is missing, and a Static schedule, which
-has `FIRST_JOB_COLUMN` instead, is told it has no dates to roll. Only the
-layout constants that are the same everywhere remain in the file:
-`FIRST_PERSON_ROW`, `DATE_ROW`, `STALE_DAYS`, `AGE_WEEKS` and `MAX_ROLLS`.
+has `FIRST_JOB_COLUMN` instead, is told it has no dates to roll. Only what is
+the same in every schedule remains in the file: `FIRST_PERSON_ROW`, `DATE_ROW`,
+`STALE_DAYS`, `MAX_ROLLS`, and `DEFAULT_AGE_WEEKS`, the 2 a sheet gets when its
+Options tab names no `AGE_WEEKS`.
 
 ## Testing without the real services
 
