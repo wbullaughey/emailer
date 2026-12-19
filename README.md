@@ -369,12 +369,13 @@ first, since it is usually such a formula and would otherwise be left counting
 from a cell that is no longer there. `Ada_Lib.Sheet.Delete_Columns` and
 `Insert_Columns` do the two edits.
 
-**`apps-script/roll_dates.gs` is superseded.** Before the program could roll
-the dates, each spreadsheet held a pasted copy of that script, which did the
-same job from a `Schedule` menu or a time-driven trigger. Nothing here
-installs it and nothing needs it now: the program rolls every Dynamic tab it
-checks, and `--roll-only` rolls without sending, which is what rolling a
-schedule by hand used to be for.
+**The Apps Script that used to do this is gone.** Before the program could
+roll the dates, each spreadsheet held a copy of `apps-script/roll_dates.gs`,
+pasted in by hand, which did the same job from a `Schedule` menu or a
+time-driven trigger. The program rolls every Dynamic tab it checks, and
+`--roll-only` rolls without sending, which is what rolling a schedule by hand
+used to be for, so the file was deleted; `git log -- apps-script/roll_dates.gs`
+still finds it.
 
 A spreadsheet that still holds a copy does no harm. The two share the same
 rule for what has passed, so whichever goes first leaves the other nothing to
