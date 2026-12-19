@@ -318,6 +318,17 @@ or `sudo launchctl kickstart -k system/local.emailer`. Never start
 `bin/emailer` by hand while the daemon is loaded, or two copies will send
 everything twice.
 
+```
+./stop-daemon.sh            # stops it, and says so if it was not running
+```
+
+Stopping boots the daemon out, which unloads it, so `KeepAlive` does not start
+it again: it stays stopped until `./restart-emailer.sh` or the next boot after
+`install-daemon.sh`. When there is nothing to stop the script says which of
+the ways it was not running -- installed but unloaded, or not installed -- and
+points out a login agent or a copy started by hand, neither of which is the
+daemon though both still send.
+
 launchd writes the program's output and errors to `~/.emailer/emailer.out`,
 failures included, and appends to it for as long as the daemon lives. At the
 moment it starts the daemon, the script moves that file to
