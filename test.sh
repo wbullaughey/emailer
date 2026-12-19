@@ -27,9 +27,12 @@ done
 source ./emailer-env.sh "$SCHEDULES" || exit 1
 
 # Clear the test's sent log each run, so reminders already sent are shown again.
-# This must be the file named by LOG on the test Scheduler's Options tab, and
-# never the production log, ~/.emailer/sent.log.
-SENT_LOG="$HOME/.emailer/multi-log.txt"
+# The LOG row of the test Scheduler names a file in ~/.emailer, which belongs
+# to the daemon; a run that is not the daemon keeps the name and writes it
+# here instead, in the directory the program was started from, so this is the
+# file to clear. ~/.emailer must not be touched from here at all: the
+# daemon's record of what it has sent lives there.
+SENT_LOG=./multi-log.txt
 rm -f "$SENT_LOG"
 
 bin/emailer "$TEST_SHEET" --once ${=OPTIONS}

@@ -40,8 +40,8 @@ export GMAIL_APP_PASSWORD='abcd efgh ijkl mnop'
   HOURS_BEFORE set they are told again that many hours before the event
   itself, which needs the date cell to carry a time. After that date passes,
   the person's following date becomes the next one.
-- Sent reminders are recorded in `~/.emailer/sent.log`, so restarts don't
-  resend them. Each line has the date and time it was sent, the person's name,
+- Sent reminders are recorded in the sent log, so restarts don't resend them.
+  Only the daemon writes it in `~/.emailer`; see "Where the files go". Each line has the date and time it was sent, the person's name,
   a description, and the record the program itself reads. A message sent by
   both email and text has one line, ending `email+text` and the phone number. A
   text alone ends `text` and the number, and an email alone has neither. Delete
@@ -269,7 +269,7 @@ option with several values has one in each of columns B, C and D:
 | `--from=ADDRESS` | the return address for `--tell`, instead of giving it as the positional argument after the URL |
 | `--interval=MIN` | minutes between checks (default 10) |
 | `--fast=SECONDS` | seconds between checks, instead of `--interval`; handy for testing. Giving both `--fast` and `--interval` is an error |
-| `--log=FILE` | where sent reminders are recorded |
+| `LOG` (Scheduler Options tab) | where sent reminders are recorded, `~/.emailer/sent.log` when no row says. The daemon writes the file named; every other run writes a file of that name in the directory it was started from |
 | `SYSTEM_EMAIL` (Scheduler Options tab) | one address for notes about the program rather than about any one schedule: that it started, naming the host and the schedules watched; the still-running note every `HEARTBEAT` days; the daily failure report; and the notice that it stopped after an error. Each is sent once for the program, not once per schedule. Since `HEARTBEAT` is a per-schedule row, the still-running note repeats on the shortest period any schedule asks for. With this set, `ALERT_EMAIL` is used only for the failure text fallback; each schedule still tells its own `ALERT_EMAIL` that the program started, if `NOTIFY_START` says so |
 | `SHEET_NAME` (Scheduler Options tab) | what the templates call a schedule whose Name cell on the Schedules tab is blank: its `@_sheet_@` (default `Scheduler`). A schedule with a name uses that instead, so this is only a fallback |
 
@@ -341,6 +341,34 @@ all; run `./launch_mailer.sh` instead, which installs a login agent in
 `~/Library/LaunchAgents` (from `local.emailer.agent.plist.in`) that starts when
 you log in and can read the Keychain. Run the daemon or the agent, not both, or
 everything is sent twice.
+
+## Where the files go
+
+`~/.emailer` belongs to the daemon. It is the one run whose sent log has to be
+found where it was left: a test run that wrote there could record a reminder
+the daemon had not sent, or take the record of one it had, and either way the
+daemon would send the wrong thing. So a run that is not the daemon keeps the
+file's name and writes it in the directory it was started from, and says so as
+it starts:
+
+    not the daemon, so sent reminders are recorded in ./multi-log.txt,
+    not /Users/wayne/.emailer/multi-log.txt
+
+The daemon is told apart by `EMAILER_DAEMON`, which both plists set and
+nothing else does, so passing the same arguments by hand cannot make a run
+claim to be it.
+
+| File | Written by |
+| --- | --- |
+| `~/.emailer/emailer.out` | launchd, holding everything the running daemon prints, failures included |
+| `~/.emailer/old_output.log` | `restart-emailer.sh`, the run it replaced |
+| `~/.emailer/<LOG>` | the daemon's sent log, `sent.log` unless the `LOG` row names another |
+| `./<LOG>` | any other run's sent log, the same name in the current directory |
+| `./tell-message.txt` | `--tell`, the message it sent, for `--tell-redo` |
+
+Secrets are read from `~/.emailer` by any run, the daemon or not: that is where
+the Gmail password, the Twilio token and the service account key are kept, and
+nothing writes them.
 
 ## Rolling the dates
 

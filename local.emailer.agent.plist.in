@@ -15,6 +15,15 @@
       <string>/bin/zsh</string>
       <string>@EMAILER_DIR@/run-emailer.sh</string>
    </array>
+   <!-- Marks this as the run that owns ~/.emailer, as the boot daemon's
+        plist does. Without it the program keeps its sent log in the
+        directory it was started from, so a run by hand cannot disturb the
+        record of what has been sent. -->
+   <key>EnvironmentVariables</key>
+   <dict>
+      <key>EMAILER_DAEMON</key>
+      <string>1</string>
+   </dict>
    <key>RunAtLoad</key>
    <true/>
    <key>KeepAlive</key>

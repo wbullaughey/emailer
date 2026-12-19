@@ -653,6 +653,27 @@ procedure Emailer is
            & Path (Path'First + 1 .. Path'Last)
       else Path);
 
+   --  Whether launchd started this run. Both plists set EMAILER_DAEMON and
+   --  nothing else does, so a run from a terminal never claims to be the
+   --  daemon even when it is given the same arguments.
+   Is_Daemon : constant Boolean :=
+     Trim (Ada.Environment_Variables.Value ("EMAILER_DAEMON", "")) /= "";
+
+   --  Where a file the program writes belongs. ~/.emailer is the daemon's:
+   --  it is the one run that must find its sent log where it left it, and a
+   --  test run that wrote there could tell it a reminder had gone out when
+   --  it had not, or lose the record of one that had. Every other run keeps
+   --  the file's name but writes it in the directory it was started from.
+   function Where_To_Write (Path : String) return String is
+      Cut : constant Natural :=
+        Ada.Strings.Fixed.Index (Path, "/", Ada.Strings.Backward);
+   begin
+      if Is_Daemon or else Cut = 0 then
+         return Path;
+      end if;
+      return "./" & Path (Cut + 1 .. Path'Last);
+   end Where_To_Write;
+
    --  Options that apply to the whole program, and so belong on the
    --  Scheduler sheet's Options tab. Every other option describes one
    --  schedule and belongs on that schedule's own Options tab.
@@ -4697,6 +4718,17 @@ begin
         "texting needs both TWILIO_SID and TWILIO_FROM";
    end if;
 
+   --  The LOG row names the daemon's file; this run may not be the daemon.
+   declare
+      Named : constant String := To_String (Log_Path);
+      Using : constant String := Where_To_Write (Named);
+   begin
+      if Using /= Named then
+         Log ("not the daemon, so sent reminders are recorded in " & Using
+              & ", not " & Named);
+      end if;
+      Log_Path := To_Unbounded_String (Using);
+   end;
    Sent.Open (To_String (Log_Path));
    Read_Schedules;
 

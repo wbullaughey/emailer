@@ -25,6 +25,11 @@
       <string>@EMAILER_HOME@</string>
       <key>PATH</key>
       <string>/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin</string>
+      <!-- Marks this as the run that owns ~/.emailer. Without it the program
+           keeps its sent log in the directory it was started from, so a run
+           by hand cannot disturb the daemon's record of what has been sent. -->
+      <key>EMAILER_DAEMON</key>
+      <string>1</string>
    </dict>
    <key>RunAtLoad</key>
    <true/>
