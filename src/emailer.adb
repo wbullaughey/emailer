@@ -181,8 +181,9 @@ procedure Emailer is
            & " jobs recur weekly, so its notice goes out at DAYS_BEFORE");
       Say ("  SUBSTITUTE_EMAIL   Dynamic only: EMAIL_FILE, the template"
            & " asking the substitutes whether one of them can cover a date"
-           & " nobody signed up for. It goes out with the early warning,"
-           & " UNASSIGNED_EARLY_DAYS ahead, to the people on the schedule's"
+           & " nobody signed up for. It starts with the early warning,"
+           & " UNASSIGNED_EARLY_DAYS ahead, and goes on until the date, to"
+           & " the people on the schedule's"
            & " Substitutes tab, or on one named for the tab being checked,"
            & " such as Camera Substitutes. Needs SUBSTITUTE_COLUMN and"
            & " SUBSTITUTE_DATE");
@@ -477,9 +478,9 @@ procedure Emailer is
 
    --  The substitutes: the people on the schedule's Substitutes tab, who are
    --  not on the rota but can be asked to cover a date nobody signed up for.
-   --  The ask goes out with the early warning, so the people on the rota have
-   --  had their own warning by then. Off unless SUBSTITUTE_EMAIL names a
-   --  file.
+   --  The ask starts with the early warning, so the people on the rota have
+   --  had their own warning by then, and it goes on until the date. Off
+   --  unless SUBSTITUTE_EMAIL names a file.
    --
    --  Substitute_Column is the box one ticks on that tab to say they will
    --  take the date; Substitute_Date is where the date they took is written,
@@ -3737,9 +3738,11 @@ procedure Emailer is
             --  needs somebody, and who to ask about it.
             Show_Date;
 
-            --  Still nobody for the date: ask the substitutes, in the window
-            --  the early warning goes out in, so the rota has had first
-            --  refusal and nobody is asked twice over.
+            --  Still nobody for the date: ask the substitutes. The ask opens
+            --  with the early warning, so the rota has had first refusal,
+            --  and then stays open right up to the date: the last few days
+            --  are when a substitute is needed most, and the sent log keeps
+            --  anybody from being asked twice.
             if Open_Date.Found
               and then not Taken.Contains (Open_Date.Date)
             then
@@ -3756,10 +3759,7 @@ procedure Emailer is
                   Days_Until : constant Schedule_Dates.Day_Number :=
                     Open_Date.Date - Send_Day;
                begin
-                  if Days_Until <= Ahead
-                    and then Days_Until
-                             > Schedule_Dates.Day_Number (Days_Before)
-                  then
+                  if Days_Until <= Ahead then
                      for Row in 1 .. Row_Count (Rows) loop
                         declare
                            Who     : constant Person :=

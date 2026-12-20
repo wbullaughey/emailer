@@ -56,8 +56,8 @@ Who hears about a date, in order:
 | HOURS_BEFORE hours before the event | the same people | a second message, nearer the time |
 | DAYS_BEFORE days ahead (`UNASSIGNED_EMAIL`) | the alert recipients (`--alert-email`, `--alert-text`), or the first person on the tab if neither is set | still no box ticked |
 
-With `SUBSTITUTE_EMAIL` set, the substitutes are asked in the first of those
-windows as well; see "Substitutes".
+With `SUBSTITUTE_EMAIL` set, the substitutes are asked from the first of those
+windows onwards, for as long as the date stays empty; see "Substitutes".
 
 ## Substitutes
 
@@ -93,11 +93,12 @@ How a date gets covered:
   date is cleared from that cell. Anything there that is not a date, such as
   a heading, is left alone, as is a first row that holds an email address and
   so is somebody's own. It is written only when it changes.
-- The ask goes out `UNASSIGNED_EARLY_DAYS` ahead, in the same window as the
-  early warning, so the rota has had first refusal. Each substitute is asked
-  once per date, by email or text as they prefer, in the `SUBSTITUTE_EMAIL`
-  and `SUBSTITUTE_TEXT` wording. Anybody who has already taken a date is not
-  asked again while they hold it.
+- The ask starts `UNASSIGNED_EARLY_DAYS` ahead, when the early warning goes
+  out, so the rota has had first refusal, and it stays open right up to the
+  date: the last few days are when a substitute is needed most. Each
+  substitute is asked once per date, by email or text as they prefer, in the
+  `SUBSTITUTE_EMAIL` and `SUBSTITUTE_TEXT` wording. Anybody who has already
+  taken a date is not asked again while they hold it.
 - Ticking the box takes the date. On its next check the program writes the
   date in `SUBSTITUTE_DATE`, which is what makes the tick a commitment: the
   date counts as filled, the unassigned notices stop, and the substitute is
@@ -316,7 +317,7 @@ options` above it and nothing below that row is read.
 | `SUPERVISOR` (Options tab) | **Static schedules only.** A Static schedule reads one tab, so it has one supervisor: the person told that nobody has ticked a job. Give the address alone in column B, or their name in column B and the address in column C. Without it `ALERT_EMAIL` is told. Everyone on the schedule is told as well, so anyone can take the job. On a Dynamic schedule this row is refused |
 | `UNASSIGNED_EARLY_TEXT` (Options tab) | shorter template for the early warning sent as a text. Without it, texts use the body of `UNASSIGNED_EARLY_EMAIL`, which must also be given |
 | `UNASSIGNED_EARLY_EMAIL` (Options tab) | email template for an earlier warning about the same empty date, `UNASSIGNED_EARLY_DAYS` ahead, sent to **everyone** on the tab so anyone can take it. It only goes out while the date is further off than DAYS_BEFORE, so it never lands on the same day as the `UNASSIGNED_EMAIL` notice |
-| `SUBSTITUTE_EMAIL`, `SUBSTITUTE_TEXT` (Options tab) | Dynamic only: the wording the substitutes are asked with, when a date nobody signed up for comes within `UNASSIGNED_EARLY_DAYS`. Needs `SUBSTITUTE_COLUMN` and `SUBSTITUTE_DATE`; see "Substitutes" |
+| `SUBSTITUTE_EMAIL`, `SUBSTITUTE_TEXT` (Options tab) | Dynamic only: the wording the substitutes are asked with, from `UNASSIGNED_EARLY_DAYS` ahead until the date itself, while nobody has signed up for it. Needs `SUBSTITUTE_COLUMN` and `SUBSTITUTE_DATE`; see "Substitutes" |
 | `SUBSTITUTE_COLUMN`, `SUBSTITUTE_DATE` (Options tab) | columns of the Substitutes tab: the box a substitute ticks, and where the date they took is written |
 | `--phone-column=COL` | column of phone numbers (default C) |
 | `--prefer-column=COL` | column saying Email, Text, Both or None (default D). An empty or unrecognised cell means email |
