@@ -56,6 +56,53 @@ Who hears about a date, in order:
 | HOURS_BEFORE hours before the event | the same people | a second message, nearer the time |
 | DAYS_BEFORE days ahead (`UNASSIGNED_EMAIL`) | the alert recipients (`--alert-email`, `--alert-text`), or the first person on the tab if neither is set | still no box ticked |
 
+With `SUBSTITUTE_EMAIL` set, the substitutes are asked in the first of those
+windows as well; see "Substitutes".
+
+## Substitutes
+
+A Dynamic tab can list people who are not on the rota but can be asked to
+cover a date nobody signed up for. They go below a row whose first column
+says `Substitutes`, in the same columns as everyone else: name, email, phone,
+preference, consent. The rota ends at the row before the marker, so a tab
+with both markers ends it at whichever comes first.
+
+Two columns of their own, named on the Options tab, make it work:
+
+| row | what it is |
+|---|---|
+| `SUBSTITUTE_COLUMN` | the box a substitute ticks to say they will take the date they were asked about |
+| `SUBSTITUTE_DATE` | where the program writes the date they took |
+
+Both must be to the **left** of `FIRST_DATE_COLUMN`, and not one of the name,
+email, phone, preference or consent columns. To their right is refused: the
+dates roll, inserting a column at the end of the run every week, so a column
+past them moves and the Options row would name the wrong one. The program
+checks all of this when it starts, and refuses the schedule rather than write
+in the wrong cell.
+
+How a date gets covered:
+
+- The ask goes out `UNASSIGNED_EARLY_DAYS` ahead, in the same window as the
+  early warning, so the rota has had first refusal. Each substitute is asked
+  once per date, by email or text as they prefer, in the `SUBSTITUTE_EMAIL`
+  and `SUBSTITUTE_TEXT` wording. Anybody who has already taken a date is not
+  asked again while they hold it.
+- Ticking the box takes the date. On its next check the program writes the
+  date in `SUBSTITUTE_DATE`, which is what makes the tick a commitment: the
+  date counts as filled, the unassigned notices stop, and the substitute is
+  sent the ordinary `DAYS_BEFORE` and `HOURS_BEFORE` reminders for it, from
+  the same templates everyone else gets.
+- Two substitutes who tick at once are settled by row order: the first row
+  takes the date, and the other box is cleared. A box ticked for a date that
+  somebody has since signed up for is cleared too, with a line in the log, so
+  that a tick meant for one date cannot quietly take a later one.
+- Once the date they covered has passed, the box and the date are cleared and
+  the row can be asked again.
+- A substitute is never told about the tab's other empty dates. Being a
+  substitute is answering when asked, not watching the rota.
+- A dry run writes nothing: no box or date is set or cleared.
+
 ## Special events
 
 A schedule tab, Dynamic or Static, can have a second table below the people,
@@ -249,6 +296,8 @@ option with several values has one in each of columns B, C and D:
 | `SUPERVISOR` (Options tab) | **Static schedules only.** A Static schedule reads one tab, so it has one supervisor: the person told that nobody has ticked a job. Give the address alone in column B, or their name in column B and the address in column C. Without it `ALERT_EMAIL` is told. Everyone on the schedule is told as well, so anyone can take the job. On a Dynamic schedule this row is refused |
 | `UNASSIGNED_EARLY_TEXT` (Options tab) | shorter template for the early warning sent as a text. Without it, texts use the body of `UNASSIGNED_EARLY_EMAIL`, which must also be given |
 | `UNASSIGNED_EARLY_EMAIL` (Options tab) | email template for an earlier warning about the same empty date, `UNASSIGNED_EARLY_DAYS` ahead, sent to **everyone** on the tab so anyone can take it. It only goes out while the date is further off than DAYS_BEFORE, so it never lands on the same day as the `UNASSIGNED_EMAIL` notice |
+| `SUBSTITUTE_EMAIL`, `SUBSTITUTE_TEXT` (Options tab) | Dynamic only: the wording the substitutes are asked with, when a date nobody signed up for comes within `UNASSIGNED_EARLY_DAYS`. Needs `SUBSTITUTE_COLUMN` and `SUBSTITUTE_DATE`; see "Substitutes" |
+| `SUBSTITUTE_COLUMN`, `SUBSTITUTE_DATE` (Options tab) | the box a substitute ticks, and the column the date they took is written in. Both to the left of `FIRST_DATE_COLUMN` |
 | `--phone-column=COL` | column of phone numbers (default C) |
 | `--prefer-column=COL` | column saying Email, Text, Both or None (default D). An empty or unrecognised cell means email |
 | `--twilio-sid=AC…` | Twilio account SID; the auth token comes from `TWILIO_AUTH_TOKEN` |
