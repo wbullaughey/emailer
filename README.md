@@ -87,10 +87,12 @@ when it starts, and refuses the schedule rather than write in the wrong cell.
 How a date gets covered:
 
 - The first row of the `SUBSTITUTE_DATE` column holds the date being asked
-  about: the tab's next date, today's own if the tab has one, whether or not
-  anybody has it yet. It is there so that somebody ticking the box can see
-  which date they are taking, and is written only when it changes. A row with
-  an email address in it is somebody's own row, so that one is left alone.
+  about, so that somebody ticking the box can see which date they are taking:
+  the tab's next date, today's own if the tab has one, and only while nobody
+  has signed up for it. Once somebody has, nobody is being asked, and the
+  date is cleared from that cell. Anything there that is not a date, such as
+  a heading, is left alone, as is a first row that holds an email address and
+  so is somebody's own. It is written only when it changes.
 - The ask goes out `UNASSIGNED_EARLY_DAYS` ahead, in the same window as the
   early warning, so the rota has had first refusal. Each substitute is asked
   once per date, by email or text as they prefer, in the `SUBSTITUTE_EMAIL`
@@ -286,7 +288,11 @@ email.
 ## Options
 
 On an Options tab, column A is the option's name and column B its value. An
-option with several values has one in each of columns B, C and D:
+option with several values has one in each of columns B, C and D. A name the
+program does not know is an error, so that a misspelling is caught rather
+than quietly doing nothing; to keep something else on the tab, such as a list
+feeding one of the sheet's own dropdowns, put a row whose column A says `end
+options` above it and nothing below that row is read.
 
 | Option | Value | Value 2 | Value 3 | Description |
 |---|---|---|---|---|
