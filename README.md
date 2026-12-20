@@ -61,25 +61,28 @@ windows as well; see "Substitutes".
 
 ## Substitutes
 
-A Dynamic tab can list people who are not on the rota but can be asked to
-cover a date nobody signed up for. They go below a row whose first column
-says `Substitutes`, in the same columns as everyone else: name, email, phone,
-preference, consent. The rota ends at the row before the marker, so a tab
-with both markers ends it at whichever comes first.
+A Dynamic schedule can list people who are not on the rota but can be asked
+to cover a date nobody signed up for. They go on a tab of their own, named
+`Substitutes`, in the same columns as everyone else: name, email, phone,
+preference, consent. A heading row is skipped like anywhere else, a row
+counting only when its email cell holds an address.
 
-Two columns of their own, named on the Options tab, make it work:
+A schedule that watches several tabs can keep a list for each, on a tab named
+after it, such as `Camera Substitutes`; the plain `Substitutes` serves any tab
+that has no such list. One list shared by several tabs holds one commitment at
+a time per person, since there is one date cell per row.
+
+Two columns of that tab, named on the Options tab, make it work:
 
 | row | what it is |
 |---|---|
 | `SUBSTITUTE_COLUMN` | the box a substitute ticks to say they will take the date they were asked about |
 | `SUBSTITUTE_DATE` | where the program writes the date they took |
 
-Both must be to the **left** of `FIRST_DATE_COLUMN`, and not one of the name,
-email, phone, preference or consent columns. To their right is refused: the
-dates roll, inserting a column at the end of the run every week, so a column
-past them moves and the Options row would name the wrong one. The program
-checks all of this when it starts, and refuses the schedule rather than write
-in the wrong cell.
+Both are read on the substitutes' tab, so they are free of the dates
+entirely; they must only be clear of the name, email, phone, preference and
+consent columns, which that tab is read in as well. The program checks that
+when it starts, and refuses the schedule rather than write in the wrong cell.
 
 How a date gets covered:
 
@@ -102,6 +105,12 @@ How a date gets covered:
 - A substitute is never told about the tab's other empty dates. Being a
   substitute is answering when asked, not watching the rota.
 - A dry run writes nothing: no box or date is set or cleared.
+- With `SUBSTITUTE_EMAIL` set and no such tab in the sheet, the schedule says
+  so on every check and the daily report carries it, rather than passing over
+  an instruction it cannot follow.
+- A row of the schedule tab itself whose first column says `Substitutes` ends
+  the rota, as `Special Events` does. People left under one are read by
+  nobody; move them to the tab.
 
 ## Special events
 
@@ -297,7 +306,7 @@ option with several values has one in each of columns B, C and D:
 | `UNASSIGNED_EARLY_TEXT` (Options tab) | shorter template for the early warning sent as a text. Without it, texts use the body of `UNASSIGNED_EARLY_EMAIL`, which must also be given |
 | `UNASSIGNED_EARLY_EMAIL` (Options tab) | email template for an earlier warning about the same empty date, `UNASSIGNED_EARLY_DAYS` ahead, sent to **everyone** on the tab so anyone can take it. It only goes out while the date is further off than DAYS_BEFORE, so it never lands on the same day as the `UNASSIGNED_EMAIL` notice |
 | `SUBSTITUTE_EMAIL`, `SUBSTITUTE_TEXT` (Options tab) | Dynamic only: the wording the substitutes are asked with, when a date nobody signed up for comes within `UNASSIGNED_EARLY_DAYS`. Needs `SUBSTITUTE_COLUMN` and `SUBSTITUTE_DATE`; see "Substitutes" |
-| `SUBSTITUTE_COLUMN`, `SUBSTITUTE_DATE` (Options tab) | the box a substitute ticks, and the column the date they took is written in. Both to the left of `FIRST_DATE_COLUMN` |
+| `SUBSTITUTE_COLUMN`, `SUBSTITUTE_DATE` (Options tab) | columns of the Substitutes tab: the box a substitute ticks, and where the date they took is written |
 | `--phone-column=COL` | column of phone numbers (default C) |
 | `--prefer-column=COL` | column saying Email, Text, Both or None (default D). An empty or unrecognised cell means email |
 | `--twilio-sid=AC…` | Twilio account SID; the auth token comes from `TWILIO_AUTH_TOKEN` |

@@ -180,14 +180,17 @@ procedure Emailer is
       Say ("  SUBSTITUTE_EMAIL   Dynamic only: EMAIL_FILE, the template"
            & " asking the substitutes whether one of them can cover a date"
            & " nobody signed up for. It goes out with the early warning,"
-           & " UNASSIGNED_EARLY_DAYS ahead, to the people below a row whose"
-           & " first column says Substitutes. Needs SUBSTITUTE_COLUMN and"
+           & " UNASSIGNED_EARLY_DAYS ahead, to the people on the schedule's"
+           & " Substitutes tab, or on one named for the tab being checked,"
+           & " such as Camera Substitutes. Needs SUBSTITUTE_COLUMN and"
            & " SUBSTITUTE_DATE");
       Say ("  SUBSTITUTE_TEXT    TEXT_FILE, its shorter template for texts"
            & " (default: the SUBSTITUTE_EMAIL body)");
-      Say ("  SUBSTITUTE_COLUMN  the column a substitute ticks to say they"
-           & " will take the date they were asked about");
-      Say ("  SUBSTITUTE_DATE    the column the program writes that date in,"
+      Say ("  SUBSTITUTE_COLUMN  the column of the Substitutes tab a"
+           & " substitute ticks to say they will take the date they were"
+           & " asked about");
+      Say ("  SUBSTITUTE_DATE    the column of that tab the program writes"
+           & " the date in,"
            & " which is what makes the tick a commitment: the date counts as"
            & " filled and they are sent the ordinary reminders for it");
       Say ("  SUPERVISOR-1, SUPERVISOR-2, ...  Dynamic only: who is told"
@@ -469,14 +472,15 @@ procedure Emailer is
    Has_Early      : Boolean := False;
    Early_Days     : Natural := 10;
 
-   --  The substitutes: people listed below a row whose first column says
-   --  Substitutes, who are not on the rota but can be asked to cover a date
-   --  nobody signed up for. The ask goes out with the early warning, so the
-   --  people on the rota have had their own warning by then. Off unless
-   --  SUBSTITUTE_EMAIL names a file.
+   --  The substitutes: the people on the schedule's Substitutes tab, who are
+   --  not on the rota but can be asked to cover a date nobody signed up for.
+   --  The ask goes out with the early warning, so the people on the rota have
+   --  had their own warning by then. Off unless SUBSTITUTE_EMAIL names a
+   --  file.
    --
-   --  Substitute_Column is the box one ticks to say they will take the date;
-   --  Substitute_Date is where the program writes the date they took. That
+   --  Substitute_Column is the box one ticks on that tab to say they will
+   --  take the date; Substitute_Date is where the date they took is written,
+   --  in the same row. That
    --  written date is the commitment: it fills the date, so the unassigned
    --  notices stop, and earns them the ordinary reminders for it. Zero means
    --  the row was not given.
@@ -1392,11 +1396,8 @@ procedure Emailer is
            "SUBSTITUTE_COLUMN and SUBSTITUTE_DATE name the same column, and"
            & " the date written in it would cover the box that was ticked";
       end if;
-      --  Both columns must be clear of everything else the tab uses. A
-      --  column from FIRST_DATE_COLUMN on is worse than merely crowded: the
-      --  dates roll, inserting a column at the end of the run every week, so
-      --  a column to their right moves and the row here would soon name the
-      --  wrong one.
+      --  The substitutes have a tab to themselves, but it is read in the
+      --  same columns as the rota, so these two must be clear of those.
       declare
          type Named_Column is record
             Name   : Unbounded_String;
@@ -1426,15 +1427,6 @@ procedure Emailer is
                           & " hold both";
                      end if;
                   end loop;
-                  if Column >= Natural (Date_Column) then
-                     raise Usage_Error with
-                       Name & " names a column at or past FIRST_DATE_COLUMN,"
-                       & " where the dates are. It belongs to the left of"
-                       & " them: rolling the dates inserts a column at the"
-                       & " end of the run each week, so anything to their"
-                       & " right moves and this row would name the wrong"
-                       & " column";
-                  end if;
                end if;
             end;
          end loop;
@@ -3538,224 +3530,272 @@ procedure Emailer is
          return Result;
       end Tab_Date_Of;
 
-      --  The substitutes, when the tab lists any: the rows below a row whose
-      --  first column says Substitutes, read in the same columns as the rota
-      --  and with two of their own.
+      --  The substitutes, when the schedule has a tab of them: people who are
+      --  not on the rota but can be asked to cover a date nobody signed up
+      --  for. The tab is the one named after this tab, so a schedule watching
+      --  several can keep a list for each, or plainly Substitutes for the
+      --  whole schedule. Its rows are read in the same columns as the rota's,
+      --  name, email, phone, preference, consent, with two of its own:
+      --  SUBSTITUTE_COLUMN, the box one ticks, and SUBSTITUTE_DATE, where the
+      --  date they took is written.
       --
-      --  A substitute whose SUBSTITUTE_DATE cell names a date still to come
-      --  has taken it, so the date counts as filled and they join the people
-      --  to be reminded about it. One whose date has passed is freed to be
-      --  asked again. One with the box ticked and no date written has just
-      --  answered, and is given the date they were asked about, the first
-      --  row to answer taking it.
+      --  A substitute whose date cell names a date still to come has taken
+      --  it, so the date counts as filled and they join the people to be
+      --  reminded about it. One whose date has passed is freed to be asked
+      --  again. One with the box ticked and no date written has just
+      --  answered, and is given the date they were asked about, the first row
+      --  to answer taking it.
       --
       --  Then, if the date is still nobody's and the early warning is due,
       --  every substitute who has not taken a date is asked.
       procedure Check_Substitutes is
-         Marker : constant Natural := Substitutes_Row (Data);
-         Events : constant Natural := Events_Row (Data);
-         --  The section runs to the events marker when that is below it,
-         --  and to the end of the tab otherwise.
-         Last   : constant Natural :=
-           (if Events > Marker then Events - 1 else Row_Count (Data));
-         Open   : constant Tab_Date := Tab_Date_Of (0);
+         Named     : constant String := Tab & " Substitutes";
+         Open_Date : constant Tab_Date := Tab_Date_Of (0);
 
-         --  The substitute on Row, carrying the date they have taken.
-         function Substitute_Person
-           (Row : Positive; Date : Tab_Date) return Person
-         is
-            Consent : constant String := Ada.Characters.Handling.To_Lower
-              (Trim (Cell (Data, Row, Consent_Column)));
+         --  Whether the sheet has a tab of this name. Opening one that is not
+         --  there raises rather than asking Google, the list of tabs having
+         --  been read when the schedule itself was opened.
+         function Has_Tab (Name : String) return Boolean is
          begin
-            return
-              (Name      => To_Unbounded_String
-                 (Trim (Cell (Data, Row, Name_Column))),
-               Address   => To_Unbounded_String
-                 (Trim (Cell (Data, Row, Email_Column))),
-               Phone     => To_Unbounded_String
-                 (Trim (Cell (Data, Row, Phone_Column))),
-               Prefers   => To_Unbounded_String
-                 (Trim (Cell (Data, Row, Prefer_Column))),
-               Consented => Consent = "true" or else Consent = "yes",
-               Row       => Row,
-               Date      => Date.Date,
-               Has_Date  => Date.Found,
-               Time      => Date.Time,
-               Has_Time  => Date.Has_Time,
-               Is_Substitute => True);
-         end Substitute_Person;
+            declare
+               Probe : Handle_Type := Open (Book, Name);
+            begin
+               return Is_Open (Probe);
+            end;
+         exception
+            when Sheet_Error =>
+               return False;
+         end Has_Tab;
 
-         --  What Row's two columns say. Written is a date once the row has
-         --  taken one.
-         function Address_Of (Row : Positive) return String is
-           (Trim (Cell (Data, Row, Email_Column)));
-         function Ticked (Row : Positive) return Boolean is
-           (Trim (Cell (Data, Row, Column_Type (Substitute_Column)))
-              = "TRUE");
-         function Written (Row : Positive) return String is
-           (Trim (Cell (Data, Row, Column_Type (Substitute_Date))));
+         --  Everything that reads or writes the substitutes' own tab.
+         procedure Use_Tab (Handle : Handle_Type; Rows : Grid_Type) is
+            function Address_Of (Row : Positive) return String is
+              (Trim (Cell (Rows, Row, Email_Column)));
+            function Ticked (Row : Positive) return Boolean is
+              (Trim (Cell (Rows, Row, Column_Type (Substitute_Column)))
+                 = "TRUE");
+            function Written (Row : Positive) return String is
+              (Trim (Cell (Rows, Row, Column_Type (Substitute_Date))));
+
+            --  The substitute on Row, carrying the date they have taken.
+            function Substitute_Person
+              (Row : Positive; Date : Tab_Date) return Person
+            is
+               Consent : constant String := Ada.Characters.Handling.To_Lower
+                 (Trim (Cell (Rows, Row, Consent_Column)));
+            begin
+               return
+                 (Name      => To_Unbounded_String
+                    (Trim (Cell (Rows, Row, Name_Column))),
+                  Address   => To_Unbounded_String (Address_Of (Row)),
+                  Phone     => To_Unbounded_String
+                    (Trim (Cell (Rows, Row, Phone_Column))),
+                  Prefers   => To_Unbounded_String
+                    (Trim (Cell (Rows, Row, Prefer_Column))),
+                  Consented => Consent = "true" or else Consent = "yes",
+                  Row       => Row,
+                  Date      => Date.Date,
+                  Has_Date  => Date.Found,
+                  Time      => Date.Time,
+                  Has_Time  => Date.Has_Time,
+                  Is_Substitute => True);
+            end Substitute_Person;
+         begin
+            --  Those who have already taken a date, first: a tick below them
+            --  must not be given a date one of these rows is covering.
+            for Row in 1 .. Row_Count (Rows) loop
+               declare
+                  Address : constant String := Address_Of (Row);
+                  Valid   : Boolean;
+                  Date    : Schedule_Dates.Day_Number;
+               begin
+                  Schedule_Dates.Parse (Written (Row), Valid, Date);
+                  if Looks_Like_Address (Address) and then Valid then
+                     if Date >= Today then
+                        Taken.Include (Date);
+                        People.Append
+                          (Substitute_Person (Row, Tab_Date_Of (Date)));
+                     else
+                        Log (Tab & ": " & Address & " covered "
+                             & Schedule_Dates.Iso_Image (Date)
+                             & ", which has passed"
+                             & (if Dry_Run then "" else "; clearing the row"));
+                        if not Dry_Run then
+                           Write (Handle, Row,
+                                  Column_Type (Substitute_Column), "FALSE");
+                           Write (Handle, Row,
+                                  Column_Type (Substitute_Date), "");
+                        end if;
+                     end if;
+                  end if;
+               end;
+            end loop;
+
+            --  Those who have just answered.
+            for Row in 1 .. Row_Count (Rows) loop
+               declare
+                  Address : constant String := Address_Of (Row);
+                  Valid   : Boolean;
+                  Date    : Schedule_Dates.Day_Number;
+               begin
+                  Schedule_Dates.Parse (Written (Row), Valid, Date);
+                  if Looks_Like_Address (Address) and then Ticked (Row)
+                    and then not Valid
+                  then
+                     if Open_Date.Found
+                       and then not Taken.Contains (Open_Date.Date)
+                     then
+                        Log (Tab & ": " & Address & " is covering "
+                             & Schedule_Dates.Long_Image (Open_Date.Date));
+                        Taken.Include (Open_Date.Date);
+                        if not Dry_Run then
+                           Write (Handle, Row,
+                                  Column_Type (Substitute_Date),
+                                  Schedule_Dates.Iso_Image (Open_Date.Date));
+                        end if;
+                        People.Append (Substitute_Person (Row, Open_Date));
+                     else
+                        --  Ticked for a date that is nobody's to take now:
+                        --  somebody signed up, or another substitute answered
+                        --  first. The box is cleared, so that a tick meant
+                        --  for one date cannot take a later one unasked.
+                        Log (Tab & ": " & Address & " ticked the substitute"
+                             & " box, but "
+                             & (if not Open_Date.Found
+                                then "the tab has no date to cover"
+                                else Schedule_Dates.Iso_Image (Open_Date.Date)
+                                     & " is covered already")
+                             & (if Dry_Run then "" else "; clearing the box"));
+                        if not Dry_Run then
+                           Write (Handle, Row,
+                                  Column_Type (Substitute_Column), "FALSE");
+                        end if;
+                     end if;
+                  end if;
+               end;
+            end loop;
+
+            --  Still nobody for the date: ask the substitutes, in the window
+            --  the early warning goes out in, so the rota has had first
+            --  refusal and nobody is asked twice over.
+            if Open_Date.Found
+              and then not Taken.Contains (Open_Date.Date)
+            then
+               declare
+                  Ahead      : constant Schedule_Dates.Day_Number :=
+                    Schedule_Dates.Day_Number (Early_Days);
+                  --  A dry run shows the ask as it will go out, at the early
+                  --  lead day or today if that has passed.
+                  Send_Day   : constant Schedule_Dates.Day_Number :=
+                    (if Dry_Run
+                     then Schedule_Dates.Day_Number'Max
+                            (Today, Open_Date.Date - Ahead)
+                     else Today);
+                  Days_Until : constant Schedule_Dates.Day_Number :=
+                    Open_Date.Date - Send_Day;
+               begin
+                  if Days_Until <= Ahead
+                    and then Days_Until
+                             > Schedule_Dates.Day_Number (Days_Before)
+                  then
+                     for Row in 1 .. Row_Count (Rows) loop
+                        declare
+                           Who     : constant Person :=
+                             Substitute_Person (Row, Open_Date);
+                           Address : constant String :=
+                             To_String (Who.Address);
+                           Base    : constant String :=
+                             Spreadsheet_Id (Book) & "|" & Tab & "|"
+                             & Ada.Characters.Handling.To_Lower (Address)
+                             & "|" & Schedule_Dates.Iso_Image (Open_Date.Date)
+                             & "|substitute";
+                        begin
+                           if Looks_Like_Address (Address)
+                             and then Written (Row) = ""
+                           then
+                              for Channel in Channel_Kind loop
+                                 declare
+                                    Key : constant String :=
+                                      Base & (if Channel = By_Text
+                                              then "|text" else "");
+                                 begin
+                                    if not Wants (Who, Channel) then
+                                       null;
+                                    elsif Sent.Contains (Key) then
+                                       if Dry_Run and then Channel = By_Email
+                                       then
+                                          Log (Tab & ": already asked "
+                                               & Address & " to cover "
+                                               & Schedule_Dates.Long_Image
+                                                   (Open_Date.Date));
+                                       end if;
+                                    else
+                                       Send_Reminder
+                                         (Tab, Substitute, Who, Channel,
+                                          Open_Date.Date, Send_Day);
+                                       if not Dry_Run then
+                                          Record_Sent
+                                            (Who, Channel, Base,
+                                             Tab & " for "
+                                             & Schedule_Dates.Iso_Image
+                                                 (Open_Date.Date)
+                                             & ", asking a substitute");
+                                       end if;
+                                       Sent_Count := Sent_Count + 1;
+                                    end if;
+                                 exception
+                                    when E : Gmail_Smtp.Send_Error
+                                           | Twilio_Sms.Sms_Error
+                                           | Twilio_Sms.Sms_Unavailable =>
+                                       Failed := Failed + 1;
+                                       Log (Tab & ": could not ask " & Address
+                                            & " to cover: "
+                                            & Exception_Message (E));
+                                       Note_Problem
+                                         (Tab & ": could not ask " & Address
+                                          & " to cover: "
+                                          & Exception_Message (E));
+                                 end;
+                              end loop;
+                              Sent.Write_Held;
+                           end if;
+                        end;
+                     end loop;
+                  end if;
+               end;
+            end if;
+         end Use_Tab;
       begin
-         if not Has_Substitute or else Marker = 0 then
+         if not Has_Substitute then
             return;
          end if;
-
-         --  Those who have already taken a date, first: a tick below them
-         --  must not be given a date one of these rows is covering.
-         for Row in Marker + 1 .. Last loop
+         declare
+            --  The plain name is the fallback, so one tab can serve a
+            --  schedule that watches several.
+            Name : constant String :=
+              (if Has_Tab (Named) then Named else "Substitutes");
+         begin
             declare
-               Address : constant String := Address_Of (Row);
-               Valid   : Boolean;
-               Date    : Schedule_Dates.Day_Number;
+               Handle : Handle_Type := Open (Book, Name);
+               Rows   : constant Grid_Type := Read_All (Handle, Unformatted);
             begin
-               Schedule_Dates.Parse (Written (Row), Valid, Date);
-               if Looks_Like_Address (Address) and then Valid then
-                  if Date >= Today then
-                     Taken.Include (Date);
-                     People.Append
-                       (Substitute_Person (Row, Tab_Date_Of (Date)));
-                  else
-                     Log (Tab & ": " & Address & " covered "
-                          & Schedule_Dates.Iso_Image (Date)
-                          & ", which has passed"
-                          & (if Dry_Run then "" else "; clearing the row"));
-                     if not Dry_Run then
-                        Write (Schedule, Row,
-                               Column_Type (Substitute_Column), "FALSE");
-                        Write (Schedule, Row,
-                               Column_Type (Substitute_Date), "");
-                     end if;
-                  end if;
-               end if;
+               Use_Tab (Handle, Rows);
             end;
-         end loop;
-
-         --  Those who have just answered.
-         for Row in Marker + 1 .. Last loop
-            declare
-               Address : constant String := Address_Of (Row);
-               Valid   : Boolean;
-               Date    : Schedule_Dates.Day_Number;
-            begin
-               Schedule_Dates.Parse (Written (Row), Valid, Date);
-               if Looks_Like_Address (Address) and then Ticked (Row)
-                 and then not Valid
-               then
-                  if Open.Found and then not Taken.Contains (Open.Date) then
-                     Log (Tab & ": " & Address & " is covering "
-                          & Schedule_Dates.Long_Image (Open.Date));
-                     Taken.Include (Open.Date);
-                     if not Dry_Run then
-                        Write (Schedule, Row, Column_Type (Substitute_Date),
-                               Schedule_Dates.Iso_Image (Open.Date));
-                     end if;
-                     People.Append (Substitute_Person (Row, Open));
-                  else
-                     --  Ticked for a date that is nobody's to take now:
-                     --  somebody signed up, or another substitute answered
-                     --  first. The box is cleared, so that a tick meant for
-                     --  one date cannot take a later one unasked.
-                     Log (Tab & ": " & Address & " ticked the substitute box,"
-                          & " but "
-                          & (if not Open.Found
-                             then "the tab has no date to cover"
-                             else Schedule_Dates.Iso_Image (Open.Date)
-                                  & " is covered already")
-                          & (if Dry_Run then "" else "; clearing the box"));
-                     if not Dry_Run then
-                        Write (Schedule, Row,
-                               Column_Type (Substitute_Column), "FALSE");
-                     end if;
-                  end if;
-               end if;
-            end;
-         end loop;
-
-         --  Still nobody for the date: ask the substitutes, in the window
-         --  the early warning goes out in, so the rota has had first refusal
-         --  and nobody is asked twice over.
-         if Open.Found and then not Taken.Contains (Open.Date) then
-            declare
-               Ahead      : constant Schedule_Dates.Day_Number :=
-                 Schedule_Dates.Day_Number (Early_Days);
-               --  A dry run shows the ask as it will go out, at the early
-               --  lead day or today if that has passed.
-               Send_Day   : constant Schedule_Dates.Day_Number :=
-                 (if Dry_Run
-                  then Schedule_Dates.Day_Number'Max
-                         (Today, Open.Date - Ahead)
-                  else Today);
-               Days_Until : constant Schedule_Dates.Day_Number :=
-                 Open.Date - Send_Day;
-            begin
-               if Days_Until <= Ahead
-                 and then Days_Until
-                          > Schedule_Dates.Day_Number (Days_Before)
-               then
-                  for Row in Marker + 1 .. Last loop
-                     declare
-                        Who     : constant Person :=
-                          Substitute_Person (Row, Open);
-                        Address : constant String := To_String (Who.Address);
-                        Base    : constant String :=
-                          Spreadsheet_Id (Book) & "|" & Tab & "|"
-                          & Ada.Characters.Handling.To_Lower (Address)
-                          & "|" & Schedule_Dates.Iso_Image (Open.Date)
-                          & "|substitute";
-                     begin
-                        if Looks_Like_Address (Address)
-                          and then Written (Row) = ""
-                        then
-                           for Channel in Channel_Kind loop
-                              declare
-                                 Key : constant String :=
-                                   Base & (if Channel = By_Text
-                                           then "|text" else "");
-                              begin
-                                 if not Wants (Who, Channel) then
-                                    null;
-                                 elsif Sent.Contains (Key) then
-                                    if Dry_Run and then Channel = By_Email
-                                    then
-                                       Log (Tab & ": already asked " & Address
-                                            & " to cover "
-                                            & Schedule_Dates.Long_Image
-                                                (Open.Date));
-                                    end if;
-                                 else
-                                    Send_Reminder (Tab, Substitute, Who,
-                                                   Channel, Open.Date,
-                                                   Send_Day);
-                                    if not Dry_Run then
-                                       Record_Sent
-                                         (Who, Channel, Base,
-                                          Tab & " for "
-                                          & Schedule_Dates.Iso_Image
-                                              (Open.Date)
-                                          & ", asking a substitute");
-                                    end if;
-                                    Sent_Count := Sent_Count + 1;
-                                 end if;
-                              exception
-                                 when E : Gmail_Smtp.Send_Error
-                                        | Twilio_Sms.Sms_Error
-                                        | Twilio_Sms.Sms_Unavailable =>
-                                    Failed := Failed + 1;
-                                    Log (Tab & ": could not ask " & Address
-                                         & " to cover: "
-                                         & Exception_Message (E));
-                                    Note_Problem
-                                      (Tab & ": could not ask " & Address
-                                       & " to cover: "
-                                       & Exception_Message (E));
-                              end;
-                           end loop;
-                           Sent.Write_Held;
-                        end if;
-                     end;
-                  end loop;
-               end if;
-            end;
-         end if;
+         exception
+            --  A missing tab lands here too: SUBSTITUTE_EMAIL says to ask
+            --  substitutes, so having nowhere to read them from is a problem
+            --  to report, not something to pass over.
+            when E : Sheet_Error =>
+               declare
+                  Trouble : constant String :=
+                    Tab & ": could not use the " & Name & " tab: "
+                    & Exception_Message (E);
+               begin
+                  Failed := Failed + 1;
+                  Log (Trouble);
+                  Note_Problem (Trouble);
+               end;
+         end;
       end Check_Substitutes;
 
    begin
