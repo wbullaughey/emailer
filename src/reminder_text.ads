@@ -24,6 +24,9 @@
 --     @_supervisor.name_@   the person responsible for this tab
 --     @_supervisor.email_@  their email address
 --     @_supervisor.phone_@  their phone number
+--     @_manager_name_@  who the schedule's MANAGER_NAME row names, for a
+--                message signed by whoever runs the schedule rather than by
+--                the supervisor of one of its tabs
 --
 --  Who to contact about a schedule is not written into the templates. The
 --  three supervisor variables come from the schedule spreadsheet's Options
@@ -78,6 +81,7 @@ package Reminder_Text is
       Sheet       : String := "";
       Supervisor       : String := "";
       Supervisor_Email : String := "";
-      Supervisor_Phone : String := "") return String;
+      Supervisor_Phone : String := "";
+      Manager_Name     : String := "") return String;
 
 end Reminder_Text;

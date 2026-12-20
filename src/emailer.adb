@@ -148,6 +148,9 @@ procedure Emailer is
            & " Preference and Consent are copied into the schedule");
       Say ("  SIGNUP_URL         the public sign-up form, named to people"
            & " asked to redo it");
+      Say ("  MANAGER_NAME       who runs this schedule, as the templates'"
+           & " @_manager_name_@, for a message signed by them rather than by"
+           & " the supervisor of one tab");
       Say ("  ALERT_EMAIL        email this address about failures, at most"
            & " one message a day");
       Say ("  ALERT_TEXT         also text this number about failures; needs"
@@ -239,7 +242,9 @@ procedure Emailer is
            & " not from any template file, as @_supervisor.name_@,"
            & " @_supervisor.email_@ and @_supervisor.phone_@. They are the"
            & " supervisor of the tab being sent for, so no phone number or"
-           & " address is written into a template. A variable a template"
+           & " address is written into a template. MANAGER_NAME is the"
+           & " same idea for the schedule as a whole, as"
+           & " @_manager_name_@. A variable a template"
            & " names but nothing defines is an error, not literal text in"
            & " the message.");
       Say ("");
@@ -599,6 +604,11 @@ procedure Emailer is
    Consent_Column : Ada_Lib.Sheet.Column_Type := 5;   --  E
    Responses_Url  : Unbounded_String;   --  the form's responses sheet
    Signup_Url     : Unbounded_String;
+   --  The MANAGER_NAME row: who runs the schedule as a whole, as
+   --  @_manager_name_@. The supervisor variables name whoever looks after one
+   --  tab; this names the person behind the whole schedule, so a message that
+   --  is the schedule's own can be signed without naming a tab's supervisor.
+   Manager_Name   : Unbounded_String;
    --  the public form, given to people asked to redo it
    Twilio_Sid     : Unbounded_String;
    Twilio_Sender  : Unbounded_String;
@@ -979,6 +989,8 @@ procedure Emailer is
          Responses_Url := To_Unbounded_String (Value);
       elsif Name = "SIGNUP_URL" then
          Signup_Url := To_Unbounded_String (Value);
+      elsif Name = "MANAGER_NAME" then
+         Manager_Name := To_Unbounded_String (Value);
       elsif Name = "TWILIO_SID" then
          Twilio_Sid := To_Unbounded_String (Value);
       elsif Name = "TWILIO_FROM" then
@@ -1623,12 +1635,12 @@ procedure Emailer is
         (To_String (Pattern.Subject), To_Name, Address, Date_Text, Days, Tab,
          Short, Job, Description, Time, Template_Prefix,
          To_String (Tab_Supervisor_Name), To_String (Tab_Supervisor),
-         To_String (Tab_Supervisor_Phone));
+         To_String (Tab_Supervisor_Phone), To_String (Manager_Name));
       Body_Text : constant String := Reminder_Text.Fill
         (To_String (Pattern.Body_Text), To_Name, Address, Date_Text, Days, Tab,
          Short, Job, Description, Time, Template_Prefix,
          To_String (Tab_Supervisor_Name), To_String (Tab_Supervisor),
-         To_String (Tab_Supervisor_Phone));
+         To_String (Tab_Supervisor_Phone), To_String (Manager_Name));
 
       --  Print the message for a dry run, indented under its log line.
       procedure Show_Body is
@@ -4825,6 +4837,7 @@ procedure Emailer is
       Consent_Column  : Ada_Lib.Sheet.Column_Type;
       Responses_Url   : Unbounded_String;
       Signup_Url      : Unbounded_String;
+      Manager_Name    : Unbounded_String;
       Seen_Now        : Problem_Vectors.Vector;
       Pending         : Problem_Vectors.Vector;
       Problems        : Problem_Vectors.Vector;
@@ -4881,6 +4894,7 @@ procedure Emailer is
       Target.Consent_Column := Consent_Column;
       Target.Responses_Url := Responses_Url;
       Target.Signup_Url := Signup_Url;
+      Target.Manager_Name := Manager_Name;
       Target.Seen_Now := Seen_Now;
       Target.Pending := Pending;
       Target.Problems := Problems;
@@ -4933,6 +4947,7 @@ procedure Emailer is
       Consent_Column := Source.Consent_Column;
       Responses_Url := Source.Responses_Url;
       Signup_Url := Source.Signup_Url;
+      Manager_Name := Source.Manager_Name;
       Seen_Now := Source.Seen_Now;
       Pending := Source.Pending;
       Problems := Source.Problems;

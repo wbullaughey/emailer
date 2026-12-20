@@ -62,6 +62,12 @@ package body Reminder_Text is
      constant Template_Parameters.String_Parameter_Access
      := New_Parameter ("supervisor.phone");
 
+   --  Who runs the schedule as a whole, from its MANAGER_NAME row: the name
+   --  a message is signed with when it is the schedule's own and not one
+   --  tab's.
+   Manager_Parameter     : constant Template_Parameters.String_Parameter_Access
+     := New_Parameter ("manager_name");
+
    function Schedule_Parameters return Template_Parameters.Parameter_Array is
      (Ada_Lib.Template.Named_Parameter_Class_Access (Name_Parameter),
       Ada_Lib.Template.Named_Parameter_Class_Access (Email_Parameter),
@@ -78,7 +84,8 @@ package body Reminder_Text is
       Ada_Lib.Template.Named_Parameter_Class_Access
         (Supervisor_Email_Parameter),
       Ada_Lib.Template.Named_Parameter_Class_Access
-        (Supervisor_Phone_Parameter));
+        (Supervisor_Phone_Parameter),
+      Ada_Lib.Template.Named_Parameter_Class_Access (Manager_Parameter));
 
    function Default_Template return Template is
      ((Subject   => To_Unbounded_String ("Reminder: @_date_@"),
@@ -169,7 +176,8 @@ package body Reminder_Text is
       Sheet       : String := "";
       Supervisor       : String := "";
       Supervisor_Email : String := "";
-      Supervisor_Phone : String := "") return String
+      Supervisor_Phone : String := "";
+      Manager_Name     : String := "") return String
    is
       Days_Image : constant String :=
         Ada.Strings.Fixed.Trim (Natural'Image (Days_Until), Ada.Strings.Left);
@@ -197,6 +205,7 @@ package body Reminder_Text is
         (Supervisor_Email_Parameter.all, 1, Supervisor_Email);
       Template_Parameters.Set
         (Supervisor_Phone_Parameter.all, 1, Supervisor_Phone);
+      Template_Parameters.Set (Manager_Parameter.all, 1, Manager_Name);
 
       return Ada_Lib.Template.Compile.Compile
         (Compiled, Pattern, Schedule_Parameters);

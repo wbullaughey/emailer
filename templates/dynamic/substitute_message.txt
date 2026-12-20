@@ -4,7 +4,7 @@ Hi @_name_@,
 
 No one has signed up for @_tab_@ on @_date_@.
 
-If you can take it, tick your box on the schedule. You will be put down for the date, then reminded about it as usual.
+If you can take it, check your box on the schedule. You will be put down for the date, then reminded about it as usual.
 
 Any questions, please text @_supervisor.name_@ at @_supervisor.phone_@.
 

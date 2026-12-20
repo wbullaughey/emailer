@@ -1,0 +1,4 @@
+@_name_@, no one is signed up to sell grocery cards on @_date_@.
+If you can sell the cards on @_date_@ please check the box on the substitues tab
+in the column Available to Substitute, in your row.
+Thank you, @_manager_name_@
