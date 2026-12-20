@@ -189,8 +189,9 @@ procedure Emailer is
       Say ("  SUBSTITUTE_COLUMN  the column of the Substitutes tab a"
            & " substitute ticks to say they will take the date they were"
            & " asked about");
-      Say ("  SUBSTITUTE_DATE    the column of that tab the program writes"
-           & " the date in,"
+      Say ("  SUBSTITUTE_DATE    the column of that tab the program keeps"
+           & " the date being asked about in its first row, and writes the"
+           & " date taken in,"
            & " which is what makes the tick a commitment: the date counts as"
            & " filled and they are sent the ordinary reminders for it");
       Say ("  SUPERVISOR-1, SUPERVISOR-2, ...  Dynamic only: who is told"
@@ -3600,7 +3601,41 @@ procedure Emailer is
                   Has_Time  => Date.Has_Time,
                   Is_Substitute => True);
             end Substitute_Person;
+
+            --  The date being asked about, written in the first row of the
+            --  date column, so that somebody ticking the box can see which
+            --  date they are taking. It is the tab's next date, today's own
+            --  if the tab has one, whether or not anybody has it yet.
+            --
+            --  Only when it changes: the program checks every few seconds,
+            --  and a write each time would be a request each time. The first
+            --  row is a heading row here, so it is left alone if it turns out
+            --  to hold somebody's own row instead.
+            procedure Show_Date is
+               Already : constant String :=
+                 Trim (Cell (Rows, 1, Column_Type (Substitute_Date)));
+               Valid   : Boolean;
+               Date    : Schedule_Dates.Day_Number;
+            begin
+               Schedule_Dates.Parse (Already, Valid, Date);
+               if not Open_Date.Found
+                 or else (Valid and then Date = Open_Date.Date)
+                 or else Looks_Like_Address (Address_Of (1))
+               then
+                  return;
+               end if;
+               if Dry_Run then
+                  Log (Tab & ": would show "
+                       & Schedule_Dates.Iso_Image (Open_Date.Date)
+                       & " above the substitutes' date column");
+               else
+                  Write (Handle, 1, Column_Type (Substitute_Date),
+                         Schedule_Dates.Iso_Image (Open_Date.Date));
+               end if;
+            end Show_Date;
          begin
+            Show_Date;
+
             --  Those who have already taken a date, first: a tick below them
             --  must not be given a date one of these rows is covering.
             for Row in 1 .. Row_Count (Rows) loop

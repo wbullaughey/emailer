@@ -77,7 +77,7 @@ Two columns of that tab, named on the Options tab, make it work:
 | row | what it is |
 |---|---|
 | `SUBSTITUTE_COLUMN` | the box a substitute ticks to say they will take the date they were asked about |
-| `SUBSTITUTE_DATE` | where the program writes the date they took |
+| `SUBSTITUTE_DATE` | where the program writes the date they took. Its first row holds the date being asked about |
 
 Both are read on the substitutes' tab, so they are free of the dates
 entirely; they must only be clear of the name, email, phone, preference and
@@ -86,6 +86,11 @@ when it starts, and refuses the schedule rather than write in the wrong cell.
 
 How a date gets covered:
 
+- The first row of the `SUBSTITUTE_DATE` column holds the date being asked
+  about: the tab's next date, today's own if the tab has one, whether or not
+  anybody has it yet. It is there so that somebody ticking the box can see
+  which date they are taking, and is written only when it changes. A row with
+  an email address in it is somebody's own row, so that one is left alone.
 - The ask goes out `UNASSIGNED_EARLY_DAYS` ahead, in the same window as the
   early warning, so the rota has had first refusal. Each substitute is asked
   once per date, by email or text as they prefer, in the `SUBSTITUTE_EMAIL`
