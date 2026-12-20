@@ -254,20 +254,29 @@ Only the address is required. A template that names a variable the row leaves
 out expands it to nothing rather than failing, and a tab with no supervisor row
 of its own leaves all three empty.
 
-### Words a template may not use
+### Operators
 
-`Ada_Lib.Template` treats these as operators and rejects any one of them
-standing alone as a word in ordinary text, even outside an `@@IF@@`:
+A message is prose, so every word in it is prose. "find someone to cover it,
+or sign up" says what it says, and so do "and", "not" and a hyphen standing
+by itself.
+
+`Ada_Lib.Template`'s operators are written the way its variables are, between
+`@_` and `_@`:
 
 ```
-END_TABLE ELSE ELSIF IF END_IF EVAL TABLE + - and = > >= < <= /= <> not or
+@_+_@ @_-_@ @_and_@ @_or_@ @_not_@ @_=_@ @_/=_@ @_<>_@ @_>_@ @_>=_@ @_<_@ @_<=_@
 ```
 
-So "find someone to cover it, or sign up" is refused, while "order" and
-"sound-check" are fine -- only a whole word counts. Write "You can also sign
-up" instead. A template that breaks this rule is refused when it is
-expanded, not when it is written, so check a reworded template with a
-`--dry-run`.
+So the condition of an `@@IF@@` reads `@@IF@@ @_days_@ @_>_@ 3`, and an
+operator on its own puts its answer in the text: `@_+_@ 2 3` expands to `5`.
+The commands keep the other spelling, between `@@` and `@@`: `@@IF@@`,
+`@@ELSE@@`, `@@ELSIF@@`, `@@END_IF@@`, `@@TABLE@@`, `@@END_TABLE@@`,
+`@@EVAL@@`.
+
+It used to be the other way about: a bare `and`, `or` or `-` was read as an
+operator wherever it fell, so an ordinary sentence was refused when the
+message was expanded. Templates written before that changed still work -- a
+bare operator inside an `@@IF@@` condition is still read as one.
 
 ## Form answers
 

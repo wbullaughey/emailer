@@ -515,33 +515,37 @@ begin
      (Reminder_Text.Fill ("text @_supervisor.phone_@", "", "", "", 0),
       "text ", "supervisor not named");
 
-   --  Ada_Lib.Template reserves its operators even in ordinary text, so a
-   --  standalone "or", "and" or "-" in a message is refused. Only whole
-   --  words count: "order" is text. This is a trap when wording a template,
-   --  so it is pinned down here.
-   declare
-      function Refuses (Text : String) return Boolean is
-      begin
-         declare
-            Ignored : constant String :=
-              Reminder_Text.Fill (Text, "", "", "", 0);
-            pragma Unreferenced (Ignored);
-         begin
-            return False;
-         end;
-      exception
-         when Reminder_Text.Template_Error => return True;
-         when others => return False;
-      end Refuses;
-   begin
-      Check (Refuses ("cover it, or sign up"), "bare or refused");
-      Check (Refuses ("sound and camera"), "bare and refused");
-      Check (Refuses ("Wayne - the camera"), "bare dash refused");
-      Check (not Refuses ("place your order on the schedule"),
-             "order is ordinary text");
-      Check (not Refuses ("come to the sound-check"),
-             "hyphen inside a word is ordinary text");
-   end;
+   --  Ada_Lib.Template's operators are written like its variables, as
+   --  @_and_@ and @_-_@, so the plain words a message is made of are text
+   --  wherever they fall. This used to be the other way about: a standalone
+   --  "and", "or" or "-" was taken for an operator and the message refused,
+   --  which is a trap nobody wording a reminder should have to know about.
+   Check_Equal (Reminder_Text.Fill ("cover it, or sign up", "", "", "", 0),
+                "cover it, or sign up", "bare or is text");
+   Check_Equal (Reminder_Text.Fill ("sound and camera", "", "", "", 0),
+                "sound and camera", "bare and is text");
+   Check_Equal (Reminder_Text.Fill ("Wayne - the camera", "", "", "", 0),
+                "Wayne - the camera", "bare dash is text");
+   Check_Equal
+     (Reminder_Text.Fill ("place your order on the schedule", "", "", "", 0),
+      "place your order on the schedule", "order is ordinary text");
+   Check_Equal (Reminder_Text.Fill ("come to the sound-check", "", "", "", 0),
+                "come to the sound-check",
+                "hyphen inside a word is ordinary text");
+
+   --  The operators still work, written as variables are: in the condition
+   --  of an @@IF@@, and on their own, where the answer takes their place.
+   Check_Equal
+     (Reminder_Text.Fill ("@@IF@@ 1 @_and_@ 1 both@@END_IF@@",
+                          "", "", "", 0),
+      " both", "and in a condition");
+   Check_Equal
+     (Reminder_Text.Fill ("@@IF@@ 0 @_or_@ 1 either@@END_IF@@",
+                          "", "", "", 0),
+      " either", "or in a condition");
+   Check_Equal
+     (Reminder_Text.Fill ("@_+_@ 2 3", "", "", "", 0),
+      "5", "an operator on its own");
 
    Check (Ada.Directories.Exists (Dir), "private directory");
    Ada_Lib.Directory.Delete
