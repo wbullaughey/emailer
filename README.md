@@ -224,6 +224,7 @@ variables:
 | `@_supervisor.name_@` | the person responsible for this tab |
 | `@_supervisor.email_@` | their email address |
 | `@_supervisor.phone_@` | their phone number |
+| `@_manager_name_@` | whoever runs the schedule as a whole, from its `MANAGER_NAME` row |
 
 So a template says
 
@@ -232,7 +233,10 @@ Can't make it? Text @_supervisor.name_@ at @_supervisor.phone_@.
 ```
 
 and the same wording serves every tab, each message naming that tab's own
-supervisor. Nothing in the repository holds a number or an address: the
+supervisor. `MANAGER_NAME` is the same idea for the schedule rather than one
+of its tabs, for a message that is the schedule's own: the ask that goes to
+the substitutes, say, which is better signed by whoever runs the schedule
+than by the supervisor of the tab a date happens to be empty on. Nothing in the repository holds a number or an address: the
 templates are committed, the spreadsheets are not.
 
 A supervisor row names the person in column B, their email address in column
@@ -341,6 +345,7 @@ options` above it and nothing below that row is read.
 | `--fast=SECONDS` | seconds between checks, instead of `--interval`; handy for testing. Giving both `--fast` and `--interval` is an error |
 | `LOG` (Scheduler Options tab) | where sent reminders are recorded, `~/.emailer/sent.log` when no row says. The daemon writes the file named; every other run writes a file of that name in the directory it was started from. See "Where the files go" |
 | `SYSTEM_EMAIL` (Scheduler Options tab) | one address for notes about the program rather than about any one schedule: that it started, naming the host and the schedules watched; the still-running note every `HEARTBEAT` days; the daily failure report; and the notice that it stopped after an error. Each is sent once for the program, not once per schedule. Since `HEARTBEAT` is a per-schedule row, the still-running note repeats on the shortest period any schedule asks for. With this set, `ALERT_EMAIL` is used only for the failure text fallback; each schedule still tells its own `ALERT_EMAIL` that the program started, if `NOTIFY_START` says so |
+| `MANAGER_NAME` (Options tab) | who runs this schedule, as the templates' `@_manager_name_@`; see "Who to contact" |
 | `SHEET_NAME` (Scheduler Options tab) | what the templates call a schedule whose Name cell on the Schedules tab is blank: its `@_sheet_@` (default `Scheduler`). A schedule with a name uses that instead, so this is only a fallback |
 
 ## One-time setup
