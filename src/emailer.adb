@@ -218,7 +218,12 @@ procedure Emailer is
       Say ("  TWILIO_FROM        Twilio messaging service or phone number");
       Say ("  FOLDER             folder holding the message files; those of a"
            & " Dynamic schedule are in its dynamic subfolder, those of a"
-           & " Static one in static");
+           & " Static one in static. A schedule's own wording goes in a"
+           & " folder there named for it, as its Name cell on the Schedules"
+           & " tab says, give or take the case and the underscores:"
+           & " dynamic/grocery_cards serves a schedule named GroceryCards."
+           & " A file that folder does not hold is taken from the one"
+           & " beside it, which every schedule of that mode shares");
       Say ("  INTERVAL           minutes between checks (default 10)");
       Say ("  FAST               seconds between checks, instead of INTERVAL;"
            & " handy for testing");
@@ -388,6 +393,60 @@ procedure Emailer is
    --  or "static". Set by Read_Schedules.
    Mode_Folder    : Unbounded_String;
 
+   --  A name with its case, spaces, hyphens and underscores taken out, for
+   --  comparing a folder's name with a schedule's. The two are written by
+   --  different hands -- the Name cell on the Schedules tab and a folder on
+   --  the disk -- and GroceryCards and grocery_cards plainly mean the same
+   --  schedule, so they are not held to the same spelling.
+   function Squashed (Name : String) return String is
+      Result : String (Name'Range);
+      Last   : Natural := Name'First - 1;
+   begin
+      for C of Name loop
+         if C /= '_' and then C /= '-' and then C /= ' ' then
+            Last := Last + 1;
+            Result (Last) := Ada.Characters.Handling.To_Lower (C);
+         end if;
+      end loop;
+      return Result (Name'First .. Last);
+   end Squashed;
+
+   --  A folder of Within whose name is the schedule's but for its case and
+   --  its underscores, and which holds File. Empty when there is none.
+   function Folder_Like
+     (Within, Wanted, File : String) return String
+   is
+      Looking : constant String := Squashed (Wanted);
+      Hunt    : Ada.Directories.Search_Type;
+      Item    : Ada.Directories.Directory_Entry_Type;
+      Found   : Unbounded_String;
+   begin
+      if not Ada.Directories.Exists (Within) then
+         return "";
+      end if;
+      Ada.Directories.Start_Search
+        (Hunt, Within, "",
+         (Ada.Directories.Directory => True, others => False));
+      while Found = Null_Unbounded_String
+        and then Ada.Directories.More_Entries (Hunt)
+      loop
+         Ada.Directories.Get_Next_Entry (Hunt, Item);
+         declare
+            Base : constant String := Ada.Directories.Simple_Name (Item);
+            Path : constant String := Within & "/" & Base & "/" & File;
+         begin
+            if Base /= "." and then Base /= ".."
+              and then Squashed (Base) = Looking
+              and then Ada.Directories.Exists (Path)
+            then
+               Found := To_Unbounded_String (Path);
+            end if;
+         end;
+      end loop;
+      Ada.Directories.End_Search (Hunt);
+      return To_String (Found);
+   end Folder_Like;
+
    --  The full path of a message file named in a schedule's options. Each
    --  schedule has its own folder, under its mode and named by its Name cell
    --  on the Schedules tab, and a file it does not hold falls back to the one
@@ -395,6 +454,11 @@ procedure Emailer is
    --  FOLDER/dynamic/Streaming/FILE, or FOLDER/dynamic/FILE when the first
    --  is not there. So a schedule carries only the wording that differs from
    --  the common one, and a blank Name cell has nothing but the common one.
+   --
+   --  The folder's name need only match the Name cell but for its case and
+   --  its underscores, so grocery_cards serves a schedule named GroceryCards.
+   --  The file's own name is not treated that way: the options tab names it
+   --  letter for letter.
    function Message_Path (File : String) return String is
       Shared : constant String :=
         To_String (Folder) & "/" & To_String (Mode_Folder) & "/" & File;
@@ -406,13 +470,22 @@ procedure Emailer is
       end if;
       if Schedule_Name /= Null_Unbounded_String then
          declare
-            Own : constant String :=
-              To_String (Folder) & "/" & To_String (Mode_Folder) & "/"
-              & To_String (Schedule_Name) & "/" & File;
+            Mode_Dir : constant String :=
+              To_String (Folder) & "/" & To_String (Mode_Folder);
+            Own      : constant String :=
+              Mode_Dir & "/" & To_String (Schedule_Name) & "/" & File;
          begin
             if Ada.Directories.Exists (Own) then
                return Own;
             end if;
+            declare
+               Like : constant String :=
+                 Folder_Like (Mode_Dir, To_String (Schedule_Name), File);
+            begin
+               if Like /= "" then
+                  return Like;
+               end if;
+            end;
          end;
       end if;
       return Shared;

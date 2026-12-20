@@ -199,6 +199,20 @@ Templates are expanded by `Ada_Lib.Template.Compile`, so they may also use
 its commands -- `@@IF@@` ... `@@ELSE@@` ... `@@END_IF@@`, `@@TABLE@@`,
 `@@EVAL@@`.
 
+### A schedule's own wording
+
+A schedule's own message files go in a folder below its mode, named for the
+schedule: `templates/dynamic/GroceryCards/substitute_message.txt`. A file that
+folder does not hold is taken from the one beside it, which every schedule of
+that mode shares, so a schedule carries only the wording that differs.
+
+The folder's name need only match the schedule's `Name` cell on the Schedules
+tab but for its case, its spaces, its hyphens and its underscores:
+`dynamic/grocery_cards` serves a schedule named `GroceryCards`. The name of
+the file itself is not treated that way -- the Options tab names it letter for
+letter -- and a schedule whose `Name` cell is blank has only the shared
+wording.
+
 Variables: `@_name_@`, `@_email_@`, `@_date_@` (Sunday, September 20, 2026),
 `@_when_@` (today / tomorrow / in 3 days), `@_days_@`, `@_tab_@` (the tab
 name, so one template can serve several tabs), `@_sheet_@` (the schedule's
@@ -317,7 +331,7 @@ options` above it and nothing below that row is read.
 |---|---|
 | `DAYS_BEFORE` (Options tab) | days before the date to send a reminder (a Static schedule: 0 to 6). Zero sends no reminder at this lead time |
 | `HOURS_BEFORE` (Options tab) | hours before the event itself to send another reminder, as well as the `DAYS_BEFORE` one; zero sends none. It needs to know when the event starts: in a Dynamic schedule the date cell carries the time (`12/13/2026 9:30`), and in a Static one the job tab's `Time` row does. The two reminders are recorded under separate keys, so neither counts as a repeat of the other and neither silences it. A date written without a time gets the `DAYS_BEFORE` reminder only |
-| `FOLDER` (Scheduler Options tab) | where the message files are: `templates`, whose `dynamic` and `static` subfolders hold the templates for each kind of schedule. One tree serves every schedule, test and live alike |
+| `FOLDER` (Scheduler Options tab) | where the message files are: `templates`, whose `dynamic` and `static` subfolders hold the templates for each kind of schedule. One tree serves every schedule, test and live alike. A schedule's own wording goes in a folder named for it below its mode; see "A schedule's own wording" |
 | `--tab=NAME` | a tab to watch; repeat it for several tabs. Without it, the tab named by the URL is used |
 | `--tab=NAME:FILE` | the same, but that tab uses its own template file |
 | `UNASSIGNED_EMAIL` (Options tab) | email template for telling the alert recipients (`--alert-email` and `--alert-text`) — or the first person on the tab when neither alert is set — that nobody is scheduled for a tab's next date. Sent at the same lead time as reminders, once per tab per date. Without this option, no such message is sent |
