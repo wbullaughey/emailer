@@ -633,4 +633,5 @@ gitignored, so build with `./build.sh` rather than `alr build` alone.
 | `gmail_smtp` | sends mail through smtp.gmail.com |
 | `json_lite`, `base64_codec`, `external_tools` | JSON, base64, running curl |
 | `schedule_dates`, `sent_log`, `reminder_text` | emailer's date parsing, sent record, and templates |
+| `reminder_due` | when a reminder is due: the arithmetic behind `DAYS_BEFORE`, `HOURS_BEFORE` and `UNASSIGNED_EARLY_DAYS`, with every input a parameter and no state. Kept apart so it can be tried at any date and time, for any value of the three, without a sheet or a clock; `test_emailer` does that. It knows nothing of dry runs -- whether a run is previewing a message rather than asking what is due is settled by `Previewing` in `emailer.adb`, at the one place that works out which day it is judging from |
 | `emailer.adb` | the program |

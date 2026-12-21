@@ -13,6 +13,7 @@ with Build_Info;
 with External_Tools;
 with Gmail_Smtp;
 with Json_Lite;
+with Reminder_Due;
 with Reminder_Text;
 with Schedule_Dates;         use type Schedule_Dates.Day_Number;
 with Sent_Log;
@@ -550,6 +551,157 @@ begin
    Check (Ada.Directories.Exists (Dir), "private directory");
    Ada_Lib.Directory.Delete
      (Dir, Ada_Lib.Directory.Allow_Directories, Ignore_Errors => True);
+
+   --  When a reminder is due: the three time settings, at every value worth
+   --  trying and at both sides of each boundary. This is the arithmetic the
+   --  program decides by, with no sheet and no clock in the way, so a case
+   --  here is a sentence about the settings rather than a run of the
+   --  program: ./test-times.sh is the run.
+   declare
+      --  A Tuesday, at half past nine in the morning, and the half hour
+      --  before it. Any date would do; this is the one the grocery cards
+      --  are sold on, so a failure reads as a day somebody would recognise.
+      Event   : constant Schedule_Dates.Day_Number :=
+        Schedule_Dates.From_Civil (2026, 12, 22);
+      At_Half : constant Schedule_Dates.Minute_Number := 9 * 60 + 30;
+      Midday  : constant Schedule_Dates.Minute_Number := 12 * 60;
+
+      --  The days reminder, as the program asks for it: is it due on the
+      --  day that is Away days before the event?
+      function Days_Due (Away : Integer; Days_Before : Natural)
+        return Boolean is
+        (Reminder_Due.Days_Reminder_Due
+           (Event, Event - Schedule_Dates.Day_Number (Away), Days_Before));
+
+      --  The hours reminder: is it due Minutes minutes before the event,
+      --  the event having a time of its own unless Timed says otherwise?
+      function Hours_Due (Minutes      : Integer;
+                          Hours_Before : Natural;
+                          Timed        : Boolean := True) return Boolean
+      is
+         Ahead : constant Integer := Integer (At_Half) - Minutes;
+         Days  : constant Integer :=
+           (if Ahead >= 0 then 0 else (Ahead - 1439) / 1440);
+      begin
+         return Reminder_Due.Hours_Reminder_Due
+           (Date     => Event,
+            Time     => At_Half,
+            Has_Time => Timed,
+            Today    => Event + Schedule_Dates.Day_Number (Days),
+            Now      => Schedule_Dates.Minute_Number (Ahead - Days * 1440),
+            Hours_Before => Hours_Before);
+      end Hours_Due;
+   begin
+      --  DAYS_BEFORE 3: the three days before the date, and the date, and
+      --  nothing earlier.
+      Check (not Days_Due (4, 3), "DAYS_BEFORE 3: four days off, not yet");
+      Check (Days_Due (3, 3), "DAYS_BEFORE 3: three days off, due");
+      Check (Days_Due (1, 3), "DAYS_BEFORE 3: the day before, due");
+      Check (Days_Due (0, 3), "DAYS_BEFORE 3: the day itself, due");
+      Check (not Days_Due (-1, 3), "DAYS_BEFORE 3: the day after, over");
+
+      --  Zero sends none at all, and one sends on the two days running up.
+      Check (not Days_Due (0, 0), "DAYS_BEFORE 0: never, not even on the day");
+      Check (not Days_Due (3, 0), "DAYS_BEFORE 0: never, days off either");
+      Check (not Days_Due (2, 1), "DAYS_BEFORE 1: two days off, not yet");
+      Check (Days_Due (1, 1), "DAYS_BEFORE 1: the day before, due");
+      Check (Days_Due (0, 1), "DAYS_BEFORE 1: the day itself, due");
+
+      --  A lead longer than the gap between dates is not an error: it just
+      --  opens early and stays open.
+      Check (Days_Due (14, 14), "DAYS_BEFORE 14: a fortnight off, due");
+      Check (not Days_Due (15, 14), "DAYS_BEFORE 14: a day earlier, not yet");
+
+      --  HOURS_BEFORE 4: the four hours before the event, and not after it
+      --  has started.
+      Check (not Hours_Due (4 * 60 + 10, 4),
+             "HOURS_BEFORE 4: 4h10 off, not yet");
+      Check (Hours_Due (4 * 60, 4), "HOURS_BEFORE 4: four hours off, due");
+      Check (Hours_Due (30, 4), "HOURS_BEFORE 4: half an hour off, due");
+      Check (Hours_Due (0, 4), "HOURS_BEFORE 4: on the dot, due");
+      Check (not Hours_Due (-1, 4), "HOURS_BEFORE 4: a minute late, over");
+      Check (not Hours_Due (-60, 4), "HOURS_BEFORE 4: an hour late, over");
+
+      --  Zero sends none, and a long lead reaches back into the day before.
+      Check (not Hours_Due (60, 0), "HOURS_BEFORE 0: never, an hour off");
+      Check (not Hours_Due (0, 0), "HOURS_BEFORE 0: never, on the dot");
+      Check (Hours_Due (20 * 60, 24),
+             "HOURS_BEFORE 24: the evening before, due");
+      Check (not Hours_Due (25 * 60, 24),
+             "HOURS_BEFORE 24: an hour earlier than that, not yet");
+
+      --  A date written without a time has nothing to count back from, so
+      --  it can have the days reminder and no other.
+      Check (not Hours_Due (60, 4, Timed => False),
+             "no time of day: the hours reminder cannot be due");
+      Check (not Hours_Due (0, 4, Timed => False),
+             "no time of day: not even at the hour it would start");
+
+      --  The two leads are answered apart, which is what lets both go out
+      --  for one date: the days one is still due on the day of the event,
+      --  when the hours one is due as well.
+      Check (Days_Due (0, 3) and then Hours_Due (4 * 60, 4),
+             "both leads are due at once on the day");
+
+      --  Whether the event has been and gone, which is what clears a
+      --  substitute's cover and closes the asking.
+      Check (not Reminder_Due.Is_Over (Event, At_Half, True, Event,
+                                       At_Half - 1),
+             "a minute before: not over");
+      Check (Reminder_Due.Is_Over (Event, At_Half, True, Event, At_Half),
+             "on the dot: over");
+      Check (Reminder_Due.Is_Over (Event, At_Half, True, Event, Midday),
+             "midday: over");
+      Check (not Reminder_Due.Is_Over (Event, At_Half, True, Event - 1,
+                                       Midday),
+             "the day before: not over");
+      Check (Reminder_Due.Is_Over (Event, At_Half, True, Event + 1, 0),
+             "the day after: over");
+      Check (not Reminder_Due.Is_Over (Event, 0, False, Event, Midday),
+             "no time of day: not over until the day is");
+      Check (Reminder_Due.Is_Over (Event, 0, False, Event + 1, 0),
+             "no time of day: over once the day is");
+
+      --  UNASSIGNED_EARLY_DAYS 10 with DAYS_BEFORE 3: the early warning
+      --  runs from ten days off down to four, and stops where the notice at
+      --  DAYS_BEFORE takes over, so one empty date is not announced twice.
+      Check (not Reminder_Due.Within_Days (Event, Event - 11, 10, 3),
+             "early warning: eleven days off, not yet");
+      Check (Reminder_Due.Within_Days (Event, Event - 10, 10, 3),
+             "early warning: ten days off, due");
+      Check (Reminder_Due.Within_Days (Event, Event - 4, 10, 3),
+             "early warning: four days off, still its own");
+      Check (not Reminder_Due.Within_Days (Event, Event - 3, 10, 3),
+             "early warning: three days off, the other notice has it");
+      Check (not Reminder_Due.Within_Days (Event, Event, 10, 3),
+             "early warning: the day itself, long since handed over");
+
+      --  The two meet without a gap and without overlapping: every day from
+      --  ten off to the day itself belongs to exactly one of them.
+      for Away in reverse 0 .. 10 loop
+         declare
+            Day   : constant Schedule_Dates.Day_Number :=
+              Event - Schedule_Dates.Day_Number (Away);
+            Early : constant Boolean :=
+              Reminder_Due.Within_Days (Event, Day, 10, 3);
+            Late  : constant Boolean :=
+              Reminder_Due.Within_Days (Event, Day, 3);
+         begin
+            Check (Early /= Late,
+                   "one notice and not the other," & Away'Image
+                   & " days off");
+         end;
+      end loop;
+
+      --  An early lead shorter than DAYS_BEFORE leaves the early warning no
+      --  days of its own, rather than sending it twice over.
+      for Away in reverse 0 .. 5 loop
+         Check (not Reminder_Due.Within_Days
+                      (Event, Event - Schedule_Dates.Day_Number (Away), 2, 3),
+                "early lead inside DAYS_BEFORE: never its own," & Away'Image
+                & " days off");
+      end loop;
+   end;
 
    --  build.sh writes the build time as "YYYY-MM-DD HH:MM zone".
    Check (Ada.Strings.Fixed.Index (Build_Info.Built_At, "-") = 5

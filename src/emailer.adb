@@ -32,6 +32,7 @@ with Ada_Lib.Sheet;
 with Build_Info;
 with Gmail_Smtp;
 with Twilio_Sms;
+with Reminder_Due;
 with Reminder_Text;
 with Schedule_Dates;         use type Schedule_Dates.Day_Number;
 with Sent_Log;
@@ -819,6 +820,12 @@ procedure Emailer is
    --  --date-offset and --time-offset, a dry run says what is due at that
    --  moment and nothing else, which is what those three settings decide.
    Due_Now        : Boolean := False;
+   --  Whether this run is showing each message as it will read on the day it
+   --  goes out, rather than saying what is due at the moment the run is for.
+   --  It is the one question the dueness arithmetic in Reminder_Due is not
+   --  asked: that answers honestly about the day and hour it is given, and
+   --  this says whether the answer is what the run wants.
+   function Previewing return Boolean is (Dry_Run and then not Due_Now);
    Once           : Boolean := False;
    --  --date-offset and --time-offset: what this run is to take the date and
    --  the time to be, as a number of days and a time within the day, either
@@ -3000,13 +3007,7 @@ procedure Emailer is
 
          --  Without a time it can read, an event is over when its day is.
          function Is_Over return Boolean is
-           (Date < Today
-            or else (Date = Today and then Has_Time and then Now >= Time));
-
-         --  Minutes from now until the event. Only called once its time has
-         --  been read, there being nothing to count back from without one.
-         function Until_Event return Integer is
-           (Integer (Date - Today) * 24 * 60 + Integer (Time) - Integer (Now));
+           (Reminder_Due.Is_Over (Date, Time, Has_Time, Today, Now));
 
          --  The two reminders this row is owed. Each is sent only when its
          --  own option is above zero, and the hours one also needs the Time
@@ -3060,7 +3061,6 @@ procedure Emailer is
                elsif By_Hours then Date
                else Schedule_Dates.Day_Number'Max
                       (Today, Date - Schedule_Dates.Day_Number (Ahead)));
-            Days     : constant Integer := Integer (Date - Send_Day);
             Key      : constant String := Event_Key (Who, Kind);
 
             procedure Deliver (Channel : Channel_Kind) is
@@ -3095,17 +3095,19 @@ procedure Emailer is
          begin
             if By_Hours then
                --  Sent once the event itself is within HOURS_BEFORE and has
-               --  not started. A dry run shows it whatever the hour, there
-               --  being no point in a preview that waits for the evening;
-               --  --due-now asks for the hour to be kept to.
+               --  not started. A preview shows it whatever the hour, there
+               --  being no point in one that waits for the evening; a date
+               --  with no time has nothing to count back from either way.
                if not Has_Time
-                 or else ((not Dry_Run or else Due_Now)
-                          and then (Until_Event < 0
-                                    or else Until_Event > Hours_Before * 60))
+                 or else not (Previewing
+                              or else Reminder_Due.Hours_Reminder_Due
+                                        (Date, Time, Has_Time, Today, Now,
+                                         Hours_Before))
                then
                   return;
                end if;
-            elsif Days > Ahead or else Days <= After then
+            elsif not Reminder_Due.Within_Days (Date, Send_Day, Ahead, After)
+            then
                return;
             end if;
             Deliver (Channel);
@@ -4083,10 +4085,10 @@ procedure Emailer is
                      then Schedule_Dates.Day_Number'Max
                             (Today, Open_Date.Date - Ahead)
                      else Today);
-                  Days_Until : constant Schedule_Dates.Day_Number :=
-                    Open_Date.Date - Send_Day;
                begin
-                  if Days_Until <= Ahead then
+                  if Reminder_Due.Within_Days
+                       (Open_Date.Date, Send_Day, Integer (Ahead))
+                  then
                      for Row in 1 .. Row_Count (Rows) loop
                         declare
                            Who     : constant Person :=
@@ -4294,15 +4296,13 @@ procedure Emailer is
       --  showing each as it will be sent.
       declare
          --  Minutes from now until Who's event, when its time is known.
-         function Until_Event (Who : Person) return Integer is
-           (Integer (Who.Date - Today) * 24 * 60
-            + Integer (Who.Time) - Integer (Now));
-
-         --  Whether this reminder is owed. Each is sent only when its own
-         --  option is above zero: the days one while the date is within
-         --  DAYS_BEFORE, the hours one once the event itself is within
-         --  HOURS_BEFORE and has not started. A date written without a time
-         --  can only have the days reminder.
+         --  Whether this reminder is owed. The two questions are kept
+         --  apart: Reminder_Due says whether the reminder is due on the day
+         --  and at the hour it is given, and Previewing says whether this
+         --  run is showing a message as it will read on its day rather than
+         --  asking what is due. Send_Day carries the first for the days
+         --  reminder, being the day the message would go out; the hours one
+         --  has no day to stand in for an hour, so it says so outright.
          function Owed (Who      : Person;
                         Kind     : Reminder_Kind;
                         Send_Day : Schedule_Dates.Day_Number) return Boolean
@@ -4313,14 +4313,14 @@ procedure Emailer is
             end if;
             case Kind is
                when Days_Ahead =>
-                  return Days_Before > 0
-                    and then Who.Date - Send_Day <= Lead;
+                  return Reminder_Due.Days_Reminder_Due
+                           (Who.Date, Send_Day, Days_Before);
                when Hours_Ahead =>
                   return Hours_Before > 0 and then Who.Has_Time
-                    and then ((Dry_Run and then not Due_Now)
-                              or else (Until_Event (Who) >= 0
-                                       and then Until_Event (Who)
-                                                <= Hours_Before * 60));
+                    and then (Previewing
+                              or else Reminder_Due.Hours_Reminder_Due
+                                        (Who.Date, Who.Time, Who.Has_Time,
+                                         Today, Now, Hours_Before));
             end case;
          end Owed;
 
@@ -4479,8 +4479,6 @@ procedure Emailer is
                  (if Dry_Run and then not Due_Now
                   then Schedule_Dates.Day_Number'Max (Today, Next_Date - Ahead)
                   else Today);
-               Days_Until : constant Schedule_Dates.Day_Number :=
-                 Next_Date - Send_Day;
                Base       : constant String :=
                  Spreadsheet_Id (Book) & "|" & Tab & "|"
                  & Ada.Characters.Handling.To_Lower (Address) & "|"
@@ -4491,8 +4489,8 @@ procedure Emailer is
                  & (if Marker = "unassigned-early" then " (early warning)"
                     else "");
             begin
-               if Days_Until <= Ahead
-                 and then Days_Until > Schedule_Dates.Day_Number (After)
+               if Reminder_Due.Within_Days
+                    (Next_Date, Send_Day, Days_Ahead, After)
                then
                   for Channel in Channel_Kind loop
                      declare
@@ -5006,20 +5004,14 @@ procedure Emailer is
             Date    : constant Schedule_Dates.Day_Number :=
               Schedule_Dates.Next_Weekday (Day, From => Today);
             Key_End : constant String := "|" & Job;
-            --  Minutes from now until this job starts, for HOURS_BEFORE.
-            Until_Job : constant Integer :=
-              (if Has_Time
-               then Integer (Date - Today) * 24 * 60
-                    + Integer (Time) - Integer (Now)
-               else 0);
             --  Owed once the job itself is within HOURS_BEFORE and has not
-            --  started. A dry run shows it as it will be sent, unless
-            --  --due-now asks for the hour to be kept to.
+            --  started. A preview shows it as it will be sent.
             Hours_Owed : constant Boolean :=
               Hours_Before > 0 and then Has_Time
-              and then ((Dry_Run and then not Due_Now)
-                        or else (Until_Job >= 0
-                                 and then Until_Job <= Hours_Before * 60));
+              and then (Previewing
+                        or else Reminder_Due.Hours_Reminder_Due
+                                  (Date, Time, Has_Time, Today, Now,
+                                   Hours_Before));
          begin
             for P of People loop
                if Trim (Cell (Data, P.Row, Column)) = "TRUE" then
