@@ -6,17 +6,17 @@ package body Schedule_Dates is
 
    --  How far the program's idea of now stands from the clock; see
    --  Set_Now_Offset. Zero unless a run has been told to pretend.
-   Offset_Days : Integer := 0;
-   Offset_Time : Duration := 0.0;
+   Date_Offset : Integer := 0;
+   Time_Offset : Duration := 0.0;
 
    procedure Set_Now_Offset (Days : Integer; Time : Duration) is
    begin
-      Offset_Days := Days;
-      Offset_Time := Time;
+      Date_Offset := Days;
+      Time_Offset := Time;
    end Set_Now_Offset;
 
    function Now return Ada.Calendar.Time is
-     (Ada_Lib.Calendar.Now (Offset_Days, Offset_Time));
+     (Ada_Lib.Calendar.Now (Date_Offset, Time_Offset));
 
    --  Google Sheets serial day 25569 is 1970-01-01.
    Serial_Of_Epoch : constant := 25_569;
@@ -56,7 +56,7 @@ package body Schedule_Dates is
       Seconds : Ada.Calendar.Day_Duration;
    begin
       Ada_Lib.Calendar.Now
-        (Offset_Days, Offset_Time, Year, Month, Day, Seconds);
+        (Date_Offset, Time_Offset, Year, Month, Day, Seconds);
       return From_Civil (Year, Month, Day);
    end Today;
 
@@ -67,7 +67,7 @@ package body Schedule_Dates is
       Seconds : Ada.Calendar.Day_Duration;
    begin
       Ada_Lib.Calendar.Now
-        (Offset_Days, Offset_Time, Year, Month, Day, Seconds);
+        (Date_Offset, Time_Offset, Year, Month, Day, Seconds);
       return Integer'Min
         (Integer (Float'Floor (Float (Seconds) / 60.0)),
          Minute_Number'Last);

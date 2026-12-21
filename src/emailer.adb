@@ -264,11 +264,11 @@ procedure Emailer is
       Say ("  --dry-run          show each person's next email as it will be"
            & " sent, send nothing");
       Say ("  --once             check the schedule once, then exit");
-      Say ("  --offset-days=N    run as though it were N days from now, to"
+      Say ("  --date-offset=N    run as though it were N days from now, to"
            & " try a schedule out against dates that have not come. Negative"
            & " goes back. Everything the program does with a date or a time"
            & " follows, the log's own stamps and the sent log's with it");
-      Say ("  --offset-time=H:MM as --offset-days, within the day: H, H:MM"
+      Say ("  --time-offset=H:MM as --date-offset, within the day: H, H:MM"
            & " or H:MM:SS, with a leading minus to go back. The two may be"
            & " given together");
       Say ("  --roll-only        roll each Dynamic schedule's dates on and"
@@ -806,15 +806,15 @@ procedure Emailer is
    end Last_Schedule_Row;
    Dry_Run        : Boolean := False;
    Once           : Boolean := False;
-   --  --offset-days and --offset-time: what this run is to take the date and
+   --  --date-offset and --time-offset: what this run is to take the date and
    --  the time to be, as a number of days and a time within the day, either
    --  of them negative to go back. They are for trying a schedule out
    --  against dates that have not come: an ordinary run leaves them at zero
    --  and zero, which is the clock itself. Schedule_Dates is told once, at
    --  the end of the command line, and everything that asks the date or the
    --  time asks it.
-   Offset_Days    : Integer := 0;
-   Offset_Time    : Duration := 0.0;
+   Date_Offset    : Integer := 0;
+   Time_Offset    : Duration := 0.0;
    --  --tell: read a one-off message from standard input and email it to
    --  everyone on the tabs, once each, then exit. The message is saved in
    --  Tell_File, so --tell-redo can send it again without it being typed
@@ -1381,7 +1381,7 @@ procedure Emailer is
 
       --  A time within the day, written H, H:MM or H:MM:SS, with a leading
       --  minus to go back. The first part is hours whichever way it is
-      --  written, so --offset-time=4 is four hours on.
+      --  written, so --time-offset=4 is four hours on.
       function Span (Name, Text : String) return Duration is
          Scale    : constant array (1 .. 3) of Duration :=
            (3600.0, 60.0, 1.0);
@@ -1441,12 +1441,12 @@ procedure Emailer is
                Dry_Run := True;
             elsif A = "--once" then
                Once := True;
-            elsif Matches (A, "--offset-days") then
-               Offset_Days := Whole ("--offset-days",
-                                     Value_Of (A, "--offset-days"));
-            elsif Matches (A, "--offset-time") then
-               Offset_Time := Span ("--offset-time",
-                                    Value_Of (A, "--offset-time"));
+            elsif Matches (A, "--date-offset") then
+               Date_Offset := Whole ("--date-offset",
+                                     Value_Of (A, "--date-offset"));
+            elsif Matches (A, "--time-offset") then
+               Time_Offset := Span ("--time-offset",
+                                    Value_Of (A, "--time-offset"));
             elsif A = "--roll-only" then
                Roll_Only := True;
                Once := True;
@@ -1480,8 +1480,8 @@ procedure Emailer is
       --  now to be is what these two say, and an ordinary run says nothing,
       --  having left them at zero and zero. A run that is pretending says so
       --  in the log, so that nobody reads its dates as the real ones.
-      Schedule_Dates.Set_Now_Offset (Offset_Days, Offset_Time);
-      if Offset_Days /= 0 or else Offset_Time /= 0.0 then
+      Schedule_Dates.Set_Now_Offset (Date_Offset, Time_Offset);
+      if Date_Offset /= 0 or else Time_Offset /= 0.0 then
          Log ("running as though it were "
               & Ada.Calendar.Formatting.Image
                   (Schedule_Dates.Now,
