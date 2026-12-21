@@ -263,6 +263,11 @@ procedure Emailer is
       Say ("options on the command line control how this run behaves:");
       Say ("  --dry-run          show each person's next email as it will be"
            & " sent, send nothing");
+      Say ("  --due-now          with --dry-run, show only what is due at"
+           & " the moment the run is for, instead of each person's next"
+           & " reminder as it will read on the day it is sent. How"
+           & " DAYS_BEFORE, HOURS_BEFORE and UNASSIGNED_EARLY_DAYS are"
+           & " tried, with --date-offset to pick the moment");
       Say ("  --once             check the schedule once, then exit");
       Say ("  --date-offset=N    run as though it were N days from now, to"
            & " try a schedule out against dates that have not come. Negative"
@@ -805,6 +810,15 @@ procedure Emailer is
               else First - 1);
    end Last_Schedule_Row;
    Dry_Run        : Boolean := False;
+   --  --due-now: a dry run keeps to the moment the run is for, instead of
+   --  showing each reminder as it will read on the day it goes out. The
+   --  showing is what a dry run is usually for -- the wording of a message
+   --  weeks off -- but it answers "what will this say?" and never "when will
+   --  it go?", so it cannot try DAYS_BEFORE, HOURS_BEFORE or
+   --  UNASSIGNED_EARLY_DAYS at all. With this, and the clock moved by
+   --  --date-offset and --time-offset, a dry run says what is due at that
+   --  moment and nothing else, which is what those three settings decide.
+   Due_Now        : Boolean := False;
    Once           : Boolean := False;
    --  --date-offset and --time-offset: what this run is to take the date and
    --  the time to be, as a number of days and a time within the day, either
@@ -1439,6 +1453,8 @@ procedure Emailer is
          begin
             if A = "--dry-run" then
                Dry_Run := True;
+            elsif A = "--due-now" then
+               Due_Now := True;
             elsif A = "--once" then
                Once := True;
             elsif Matches (A, "--date-offset") then
@@ -3037,9 +3053,10 @@ procedure Emailer is
             Address  : constant String := To_String (Who.Address);
             --  A dry run shows each reminder as it will go out: the days one
             --  at its lead time, or today if that has passed, and the hours
-            --  one on the day of the event itself.
+            --  one on the day of the event itself. Not with --due-now, which
+            --  asks what is due now and is answered by the day it is.
             Send_Day : constant Schedule_Dates.Day_Number :=
-              (if not Dry_Run then Today
+              (if not Dry_Run or else Due_Now then Today
                elsif By_Hours then Date
                else Schedule_Dates.Day_Number'Max
                       (Today, Date - Schedule_Dates.Day_Number (Ahead)));
@@ -3079,9 +3096,10 @@ procedure Emailer is
             if By_Hours then
                --  Sent once the event itself is within HOURS_BEFORE and has
                --  not started. A dry run shows it whatever the hour, there
-               --  being no point in a preview that waits for the evening.
+               --  being no point in a preview that waits for the evening;
+               --  --due-now asks for the hour to be kept to.
                if not Has_Time
-                 or else (not Dry_Run
+                 or else ((not Dry_Run or else Due_Now)
                           and then (Until_Event < 0
                                     or else Until_Event > Hours_Before * 60))
                then
@@ -4058,9 +4076,10 @@ procedure Emailer is
                   Ahead      : constant Schedule_Dates.Day_Number :=
                     Schedule_Dates.Day_Number (Early_Days);
                   --  A dry run shows the ask as it will go out, at the early
-                  --  lead day or today if that has passed.
+                  --  lead day or today if that has passed; --due-now asks
+                  --  instead whether it is due today.
                   Send_Day   : constant Schedule_Dates.Day_Number :=
-                    (if Dry_Run
+                    (if Dry_Run and then not Due_Now
                      then Schedule_Dates.Day_Number'Max
                             (Today, Open_Date.Date - Ahead)
                      else Today);
@@ -4298,7 +4317,7 @@ procedure Emailer is
                     and then Who.Date - Send_Day <= Lead;
                when Hours_Ahead =>
                   return Hours_Before > 0 and then Who.Has_Time
-                    and then (Dry_Run
+                    and then ((Dry_Run and then not Due_Now)
                               or else (Until_Event (Who) >= 0
                                        and then Until_Event (Who)
                                                 <= Hours_Before * 60));
@@ -4310,7 +4329,7 @@ procedure Emailer is
             --  lead time or today if that is later, and the hours reminder
             --  as it will go out, on the day of the event itself.
             Send_Day : constant Schedule_Dates.Day_Number :=
-              (if not Dry_Run then Today
+              (if not Dry_Run or else Due_Now then Today
                elsif Kind = Hours_Ahead then Who.Date
                else Schedule_Dates.Day_Number'Max (Today, Who.Date - Lead));
             --  Each reminder has its own wording: the day_of files for the
@@ -4457,7 +4476,7 @@ procedure Emailer is
                Ahead      : constant Schedule_Dates.Day_Number :=
                  Schedule_Dates.Day_Number (Days_Ahead);
                Send_Day   : constant Schedule_Dates.Day_Number :=
-                 (if Dry_Run
+                 (if Dry_Run and then not Due_Now
                   then Schedule_Dates.Day_Number'Max (Today, Next_Date - Ahead)
                   else Today);
                Days_Until : constant Schedule_Dates.Day_Number :=
@@ -4600,7 +4619,7 @@ procedure Emailer is
                        To_Address /= Null_Unbounded_String
                        or else Alert_Phone /= Null_Unbounded_String;
                      Send_Day : constant Schedule_Dates.Day_Number :=
-                       (if Dry_Run
+                       (if Dry_Run and then not Due_Now
                         then Schedule_Dates.Day_Number'Max
                                (Today, Next_Date - Lead)
                         else Today);
@@ -4793,7 +4812,7 @@ procedure Emailer is
          Hours            : Boolean := False)
       is
          Send_Day : constant Schedule_Dates.Day_Number :=
-           (if not Dry_Run then Today
+           (if not Dry_Run or else Due_Now then Today
             elsif Hours then Date
             else Schedule_Dates.Day_Number'Max
                    (Today, Date - Schedule_Dates.Day_Number (Ahead)));
@@ -4994,10 +5013,11 @@ procedure Emailer is
                     + Integer (Time) - Integer (Now)
                else 0);
             --  Owed once the job itself is within HOURS_BEFORE and has not
-            --  started. A dry run shows it as it will be sent.
+            --  started. A dry run shows it as it will be sent, unless
+            --  --due-now asks for the hour to be kept to.
             Hours_Owed : constant Boolean :=
               Hours_Before > 0 and then Has_Time
-              and then (Dry_Run
+              and then ((Dry_Run and then not Due_Now)
                         or else (Until_Job >= 0
                                  and then Until_Job <= Hours_Before * 60));
          begin

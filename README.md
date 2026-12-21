@@ -367,6 +367,7 @@ options` above it and nothing below that row is read.
 | `--consent-column=COL` | column holding Yes once a volunteer has ticked the text consent box (default E). Row 2 must say Consent, or the sync is skipped |
 | `--dry-run` | for each person, show the email for their next date as it will read on the day it's sent (subject and body), even if that day is weeks away; send and record nothing |
 | `--once` | check once and exit (non-zero on any failure) |
+| `--due-now` | with `--dry-run`, show only what is due at the moment the run is for, instead of each person's next reminder as it will read on the day it is sent. A plain dry run answers "what will this say?" and never "when will it go?": it forces the send day to the day the message would go out, and treats the hours reminder as due whatever the hour, so on its own it cannot try `DAYS_BEFORE`, `HOURS_BEFORE` or `UNASSIGNED_EARLY_DAYS` at all. With this and `--date-offset`, it can |
 | `--date-offset=N` | run as though it were N days from now, to try a schedule out against dates that have not come: N may be negative, to go back. Everything the program does with a date or a time follows it -- which reminders are due, whether an event has been and gone, what a substitute is covering -- and so do the log's own stamps and the sent log's, so a log the program reads back is read as it was written. It does not pretend anywhere else: the startup note's "Started" is when the process really started. An ordinary run leaves it at zero |
 | `--time-offset=H:MM` | as `--date-offset`, within the day: `H`, `H:MM` or `H:MM:SS`, with a leading minus to go back. The first part is hours however it is written, so `--time-offset=4` is four hours on. The two may be given together, as in `--date-offset=1 --time-offset=-4` for this time tomorrow less four hours |
 | `--roll-only` | roll each Dynamic schedule's dates on and send nothing at all, then exit: no reminders, no notices, no heartbeat, and the form responses are not read. Drops every date column more than `AGE_WEEKS` weeks past and adds as many at the far end, which is what a run that sends also does once a day; it is how to roll a schedule by hand. A Static schedule is left alone, its dates not being rolled. It goes ahead whether or not the dates were already rolled today, since it was asked for; rolling twice in a day drops nothing the first did not. With `--dry-run` it says what it would roll and changes nothing. It cannot be used with `--tell` or `--tell-redo`, which exist to send |
@@ -561,6 +562,34 @@ under Triggers, then the project; the `Schedule` menu goes with it.
 A copy that ran may have left a `roll_dates.gs` row in the status tab, naming
 the version that was installed. The emailer keeps a row per schedule tab and
 leaves every other row alone, so that row stays until it is deleted by hand.
+
+## Trying the three time settings
+
+Three settings decide when a schedule's messages go out: `UNASSIGNED_EARLY_DAYS`,
+`DAYS_BEFORE` and `HOURS_BEFORE`. What each does is only visible in time, so
+`test-times.sh` runs the program at each moment where one of them begins to
+matter, and at the moment just before:
+
+```
+./test-times.sh --event=2026-12-29
+./test-times.sh cards --event=2026-12-29 --days-before=5
+```
+
+`--event` is the date one of the schedule's events falls on and `--time` the
+time of day it is at (9:30 by default); the three settings default to what the
+cards schedule's Options tab says, and are given only so the script knows which
+moments to try -- the program itself reads them from the sheet. Every case is a
+dry run with `--due-now`, moved by `--date-offset` and `--time-offset`, so
+nothing is sent. A setting is doing its job when a message appears in the case
+at its boundary and not in the case before it.
+
+A case can only show what the tab allows. `DAYS_BEFORE` and `HOURS_BEFORE` are
+reminders to whoever is down for the date, so they need somebody down for it;
+`UNASSIGNED_EARLY_DAYS` is the warning that nobody is, so it needs a date
+nobody is down for -- and no date can be both at once. Point `--event` at a
+covered date to try the two reminders and at an empty one to try the early
+warning, remembering that a schedule only ever looks at its next date, so the
+early warning can only be seen while the empty date is that one.
 
 ## Testing without the real services
 

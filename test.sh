@@ -12,6 +12,18 @@
 # one. So ./test.sh --dry-run static and ./test.sh static --dry-run do the
 # same thing, and ./test.sh --dry-run drives all of them.
 #
+# Two of those options are what a test run is for. --date-offset=N runs the
+# program as though it were N days from now, and --time-offset=H:MM moves it
+# within the day; either may be negative, to go back, and the two may be given
+# together. Everything the program does with a date or a time follows them, so
+# a schedule can be tried against a date that has not come without a date in
+# the sheet being touched:
+#
+#    ./test.sh cards --dry-run --date-offset=1
+#    ./test.sh cards --dry-run --date-offset=1 --time-offset=-4
+#
+# Given neither, the program runs on the clock, as it does in earnest.
+#
 # emailer-env.sh is handed the set alone, never an option: it knows which
 # sheet each set is, and all when none is named.
 cd "$(dirname "$0")" || exit 1
@@ -35,4 +47,5 @@ source ./emailer-env.sh "$SCHEDULES" || exit 1
 SENT_LOG=./multi-log.txt
 rm -f "$SENT_LOG"
 
+echo TEST_SHEET $TEST_SHEET
 bin/emailer "$TEST_SHEET" --once ${=OPTIONS}
