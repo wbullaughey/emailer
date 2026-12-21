@@ -151,6 +151,12 @@ procedure Emailer is
       Say ("  MANAGER_NAME       who runs this schedule, as the templates'"
            & " @_manager_name_@, for a message signed by them rather than by"
            & " the supervisor of one tab");
+      Say ("  MESSAGE_FOLDER     the folder below FOLDER's dynamic or static"
+           & " holding this schedule's own wording, such as grocery_cards."
+           & " A file it does not hold is taken from the folder beside it,"
+           & " which every schedule of that mode shares. Without this row"
+           & " the schedule's Name cell on the Schedules tab is used as the"
+           & " folder's name instead");
       Say ("  ALERT_EMAIL        email this address about failures, at most"
            & " one message a day");
       Say ("  ALERT_TEXT         also text this number about failures; needs"
@@ -393,6 +399,15 @@ procedure Emailer is
    --  or "static". Set by Read_Schedules.
    Mode_Folder    : Unbounded_String;
 
+   --  The MESSAGE_FOLDER row of a schedule's own Options tab: the folder
+   --  below its mode holding the wording that is this schedule's own. Named
+   --  here rather than taken from the Name cell on the Schedules tab, which
+   --  is a label -- the log's prefix and the templates' @_sheet_@ -- and
+   --  need not be the name of anything on the disk. Empty when the row is
+   --  left out, and then the Name cell still serves, as it did before there
+   --  was a row to say.
+   Message_Folder : Unbounded_String;
+
    --  A name with its case, spaces, hyphens and underscores taken out, for
    --  comparing a folder's name with a schedule's. The two are written by
    --  different hands -- the Name cell on the Schedules tab and a folder on
@@ -467,6 +482,20 @@ procedure Emailer is
          raise Usage_Error with
            "the Scheduler sheet's Options tab needs a FOLDER row saying"
            & " where message files such as " & File & " are";
+      end if;
+      --  A folder the schedule names itself is taken letter for letter, as
+      --  the file is: one hand wrote both, on the same tab.
+      if Message_Folder /= Null_Unbounded_String then
+         declare
+            Named : constant String :=
+              To_String (Folder) & "/" & To_String (Mode_Folder) & "/"
+              & To_String (Message_Folder) & "/" & File;
+         begin
+            if Ada.Directories.Exists (Named) then
+               return Named;
+            end if;
+            return Shared;
+         end;
       end if;
       if Schedule_Name /= Null_Unbounded_String then
          declare
@@ -1064,6 +1093,20 @@ procedure Emailer is
          Signup_Url := To_Unbounded_String (Value);
       elsif Name = "MANAGER_NAME" then
          Manager_Name := To_Unbounded_String (Value);
+      elsif Name = "MESSAGE_FOLDER" then
+         --  Checked here rather than left to fall back quietly on the shared
+         --  wording: a folder named and not found is a mistake in the sheet.
+         if Folder /= Null_Unbounded_String
+           and then not Ada.Directories.Exists
+                          (To_String (Folder) & "/"
+                           & To_String (Mode_Folder) & "/" & Value)
+         then
+            raise Usage_Error with
+              "MESSAGE_FOLDER names " & To_String (Folder) & "/"
+              & To_String (Mode_Folder) & "/" & Value
+              & ", which is not there";
+         end if;
+         Message_Folder := To_Unbounded_String (Value);
       elsif Name = "TWILIO_SID" then
          Twilio_Sid := To_Unbounded_String (Value);
       elsif Name = "TWILIO_FROM" then
@@ -4911,6 +4954,7 @@ procedure Emailer is
       Responses_Url   : Unbounded_String;
       Signup_Url      : Unbounded_String;
       Manager_Name    : Unbounded_String;
+      Message_Folder  : Unbounded_String;
       Seen_Now        : Problem_Vectors.Vector;
       Pending         : Problem_Vectors.Vector;
       Problems        : Problem_Vectors.Vector;
@@ -4968,6 +5012,7 @@ procedure Emailer is
       Target.Responses_Url := Responses_Url;
       Target.Signup_Url := Signup_Url;
       Target.Manager_Name := Manager_Name;
+      Target.Message_Folder := Message_Folder;
       Target.Seen_Now := Seen_Now;
       Target.Pending := Pending;
       Target.Problems := Problems;
@@ -5021,6 +5066,7 @@ procedure Emailer is
       Responses_Url := Source.Responses_Url;
       Signup_Url := Source.Signup_Url;
       Manager_Name := Source.Manager_Name;
+      Message_Folder := Source.Message_Folder;
       Seen_Now := Source.Seen_Now;
       Pending := Source.Pending;
       Problems := Source.Problems;
@@ -5468,6 +5514,12 @@ begin
                  & Natural'Image (Days_Before)
                  & " days before each job's day of the week");
       end case;
+      --  Which wording it is reading, so a schedule quietly falling back on
+      --  the shared folder is seen rather than guessed at.
+      if Message_Folder /= Null_Unbounded_String then
+         Log ("its own wording is in " & To_String (Folder) & "/"
+              & To_String (Mode_Folder) & "/" & To_String (Message_Folder));
+      end if;
       if not Roll_Only then
          Send_Start_Notice;
       end if;
