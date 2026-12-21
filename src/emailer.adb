@@ -201,11 +201,12 @@ procedure Emailer is
       Say ("  SUBSTITUTE_COLUMN  the column of the Substitutes tab a"
            & " substitute ticks to say they will take the date they were"
            & " asked about");
-      Say ("  SUBSTITUTE_DATE    the column of that tab the program keeps"
-           & " the date being asked about in its first row, while nobody has"
-           & " signed up for it, and writes the date taken in,"
-           & " which is what makes the tick a commitment: the date counts as"
-           & " filled and they are sent the ordinary reminders for it");
+      Say ("  SUBSTITUTE_DATE    the column of that tab whose first row the"
+           & " program keeps the date in: the date being asked about while"
+           & " nobody has signed up for it, and then the date a substitute"
+           & " has taken. The tick beside it is the commitment: the date"
+           & " counts as filled and they are sent the ordinary reminders for"
+           & " it. Both are cleared once the event has been and gone");
       Say ("  SUPERVISOR-1, SUPERVISOR-2, ...  Dynamic only: who is told"
            & " that nobody is scheduled for that tab, and who its templates"
            & " name as @_supervisor.name_@, @_supervisor.email_@ and"
@@ -590,11 +591,13 @@ procedure Emailer is
    --  unless SUBSTITUTE_EMAIL names a file.
    --
    --  Substitute_Column is the box one ticks on that tab to say they will
-   --  take the date; Substitute_Date is where the date they took is written,
-   --  in the same row. That
-   --  written date is the commitment: it fills the date, so the unassigned
-   --  notices stop, and earns them the ordinary reminders for it. Zero means
-   --  the row was not given.
+   --  take the date; Substitute_Date is the column whose first row holds the
+   --  date, the one cell of it the program reads or writes: the date being
+   --  asked about, and then the date a substitute has taken. A ticked box
+   --  beside it is the commitment: it fills the date, so the unassigned
+   --  notices stop, and earns them the ordinary reminders for it. Both are
+   --  cleared once the event has been and gone. Zero means the row was not
+   --  given.
    Substitute        : Message_Set;
    Has_Substitute    : Boolean := False;
    Substitute_Column : Natural := 0;
@@ -1503,9 +1506,9 @@ procedure Emailer is
            & " emailed";
       end if;
       --  Asking a substitute to take a date is pointless without somewhere
-      --  for them to answer and somewhere to record what they took, so the
-      --  three rows are required together rather than half a feature left
-      --  working.
+      --  for them to answer and somewhere to say which date they are
+      --  answering about, so the three rows are required together rather
+      --  than half a feature left working.
       if Has_Substitute
         and then (Substitute_Column = 0 or else Substitute_Date = 0)
       then
@@ -1513,10 +1516,10 @@ procedure Emailer is
            "SUBSTITUTE_EMAIL also needs "
            & (if Substitute_Column = 0 and then Substitute_Date = 0
               then "SUBSTITUTE_COLUMN, the box a substitute ticks, and"
-                   & " SUBSTITUTE_DATE, where the date they took is written"
+                   & " SUBSTITUTE_DATE, whose first row holds the date"
               elsif Substitute_Column = 0
               then "SUBSTITUTE_COLUMN, the box a substitute ticks"
-              else "SUBSTITUTE_DATE, where the date they took is written");
+              else "SUBSTITUTE_DATE, whose first row holds the date");
       end if;
       if not Has_Substitute
         and then (Substitute_Column /= 0 or else Substitute_Date /= 0)
@@ -1531,7 +1534,7 @@ procedure Emailer is
       then
          raise Usage_Error with
            "SUBSTITUTE_COLUMN and SUBSTITUTE_DATE name the same column, and"
-           & " the date written in it would cover the box that was ticked";
+           & " the date would be written at the head of the boxes";
       end if;
       --  The substitutes have a tab to themselves, but it is read in the
       --  same columns as the rota, so these two must be clear of those.
@@ -3673,15 +3676,17 @@ procedure Emailer is
       --  several can keep a list for each, or plainly Substitutes for the
       --  whole schedule. Its rows are read in the same columns as the rota's,
       --  name, email, phone, preference, consent, with two of its own:
-      --  SUBSTITUTE_COLUMN, the box one ticks, and SUBSTITUTE_DATE, where the
-      --  date they took is written.
+      --  SUBSTITUTE_COLUMN, the box one ticks, and SUBSTITUTE_DATE, whose
+      --  first row holds the date in question -- the one cell of that column
+      --  the program reads or writes.
       --
-      --  A substitute whose date cell names a date still to come has taken
-      --  it, so the date counts as filled and they join the people to be
-      --  reminded about it. One whose date has passed is freed to be asked
-      --  again. One with the box ticked and no date written has just
-      --  answered, and is given the date they were asked about, the first row
-      --  to answer taking it.
+      --  That cell names the date the substitutes are for: the one they are
+      --  being asked about while it is nobody's, and then the one a
+      --  substitute has taken, the first row to tick taking it. A ticked box
+      --  beside it is the commitment: the date counts as filled and they join
+      --  the people to be reminded about it. Once the event has been and
+      --  gone the cell and the box are cleared, and the substitutes are free
+      --  to be asked again.
       --
       --  Then, if the date is still nobody's and the early warning is due,
       --  every substitute who has not taken a date is asked.
@@ -3711,8 +3716,6 @@ procedure Emailer is
             function Ticked (Row : Positive) return Boolean is
               (Trim (Cell (Rows, Row, Column_Type (Substitute_Column)))
                  = "TRUE");
-            function Written (Row : Positive) return String is
-              (Trim (Cell (Rows, Row, Column_Type (Substitute_Date))));
 
             --  The substitute on Row, carrying the date they have taken.
             function Substitute_Person
@@ -3738,142 +3741,191 @@ procedure Emailer is
                   Is_Substitute => True);
             end Substitute_Person;
 
-            --  The date being asked about, written in the first row of the
-            --  date column, so that somebody ticking the box can see which
-            --  date they are taking. It is the tab's next date, today's own
-            --  if the tab has one, and it is shown only while nobody has
-            --  signed up for it: once somebody has, no one is being asked,
-            --  and a date there would say otherwise. A date already past
-            --  asking is cleared, and anything that is not a date, such as a
-            --  heading, is left as it is.
+            --  The date cell: the first row of the date column, and the only
+            --  cell of that column the program reads or writes. It names the
+            --  date the substitutes are for -- the tab's next date, today's
+            --  own if the tab has one -- while nobody has signed up for it,
+            --  and it goes on naming it once one of them has taken it: the
+            --  ticked box says who, and this cell says what for. It is
+            --  cleared when the event has been and gone, or when somebody on
+            --  the rota signs up for the date after all.
             --
-            --  Written only when it changes: the program checks every few
-            --  seconds, and a write each time would be a request each time.
-            --  The first row is a heading row here, so it is left alone if it
-            --  turns out to hold somebody's own row instead.
-            procedure Show_Date is
-               Already : constant String :=
-                 Trim (Cell (Rows, 1, Column_Type (Substitute_Date)));
-               Asking  : constant Boolean :=
-                 Open_Date.Found
-                 and then not Taken.Contains (Open_Date.Date);
-               Shown   : Boolean;   --  the cell holds a date as it stands
-               Date    : Schedule_Dates.Day_Number;
+            --  The first row is a heading row, so the cell is left alone if
+            --  it turns out to hold somebody's own row instead. There is
+            --  then nowhere to say which date, and nothing is asked.
+            Have_Cell  : constant Boolean :=
+              Row_Count (Rows) >= 1
+              and then not Looks_Like_Address (Address_Of (1));
+            Cell_Text  : constant String :=
+              (if Have_Cell
+               then Trim (Cell (Rows, 1, Column_Type (Substitute_Date)))
+               else "");
+
+            --  What that cell holds. Anything there that is not a date, such
+            --  as a heading, leaves Shown false and is written over only
+            --  when there is a date to show.
+            Shown      : Boolean := False;
+            Shown_Date : Schedule_Dates.Day_Number := 0;
+
+            --  Whether the open date wants a substitute: still nobody's on
+            --  the rota, and its event not yet been and gone.
+            Needed     : Boolean := False;
+
+            --  The date a ticked box answers, and the first row to have
+            --  ticked it; zero rows means nobody has answered.
+            Cover_Date : Schedule_Dates.Day_Number := 0;
+            Has_Cover  : Boolean := False;
+            Covering   : Natural := 0;
+
+            --  Whether the event on Date has been and gone: past its time on
+            --  the day, past the day itself when the tab gives no time, or
+            --  gone from the tab altogether. What the cell says is then done
+            --  with, and so is the box beside it.
+            function Is_Over (Date : Schedule_Dates.Day_Number) return Boolean
+            is
+               Event : constant Tab_Date := Tab_Date_Of (Date);
             begin
-               if Looks_Like_Address (Address_Of (1)) then
+               return not Event.Found
+                 or else Date < Today
+                 or else (Date = Today and then Event.Has_Time
+                          and then Now >= Event.Time);
+            end Is_Over;
+
+            --  Clears a row's box, a tick having nothing left to answer.
+            procedure Untick (Row : Positive; Why : String) is
+            begin
+               Log (Tab & ": " & Address_Of (Row) & " " & Why
+                    & (if Dry_Run then "" else "; clearing their box"));
+               if not Dry_Run then
+                  Write (Handle, Row, Column_Type (Substitute_Column),
+                         "FALSE");
+               end if;
+            end Untick;
+
+            --  Writes the date cell, and only when what it should say
+            --  changes: the program checks every few seconds, and a write
+            --  each time would be a request to Google each time. What is
+            --  there already is compared as a date and not as text, the tab
+            --  being read unformatted: Sheets gives a date cell back as the
+            --  serial number it keeps it as, which never reads the same way
+            --  as the date that was written into it.
+            --
+            --  Zero clears the cell, and is a date no sheet can hold, every
+            --  date being 1990 or later. Clearing is left to a caller that
+            --  has found a date there: anything else, such as a heading, is
+            --  somebody's own writing and is left alone.
+            procedure Say_Date (Date : Schedule_Dates.Day_Number;
+                                Why  : String) is
+            begin
+               if not Have_Cell
+                 or else (Date /= 0 and then Shown and then Shown_Date = Date)
+               then
                   return;
                end if;
-               Schedule_Dates.Parse (Already, Shown, Date);
-               if Asking then
-                  if Shown and then Date = Open_Date.Date then
-                     return;
-                  end if;
-                  if Dry_Run then
-                     Log (Tab & ": would show "
-                          & Schedule_Dates.Iso_Image (Open_Date.Date)
-                          & " above the substitutes' date column");
+               Log (Tab & ": "
+                    & (if Date = 0
+                       then (if Dry_Run then "would clear" else "clearing")
+                            & " the date the substitutes are for"
+                       else (if Dry_Run then "would show" else "showing")
+                            & " " & Schedule_Dates.Iso_Image (Date)
+                            & " as the date the substitutes are for")
+                    & ", " & Why);
+               if not Dry_Run then
+                  Write (Handle, 1, Column_Type (Substitute_Date),
+                         (if Date = 0 then ""
+                          else Schedule_Dates.Iso_Image (Date)));
+               end if;
+            end Say_Date;
+         begin
+            Schedule_Dates.Parse (Cell_Text, Shown, Shown_Date);
+
+            --  Whether the open date wants a substitute at all, read before
+            --  any answer is counted: it is to say what the rota has done,
+            --  not what a substitute has since done about it.
+            Needed := Open_Date.Found
+              and then not Taken.Contains (Open_Date.Date)
+              and then not Is_Over (Open_Date.Date);
+
+            --  The date a ticked box answers: the one the cell names, or the
+            --  one being asked about when the cell is empty, a box being
+            --  tickable before the program has had the chance to write the
+            --  date there.
+            if Shown and then not Is_Over (Shown_Date)
+              and then not Taken.Contains (Shown_Date)
+            then
+               Cover_Date := Shown_Date;
+               Has_Cover  := True;
+            elsif not Shown and then Needed then
+               Cover_Date := Open_Date.Date;
+               Has_Cover  := True;
+            end if;
+
+            --  Who has answered. The first row to have ticked takes the
+            --  date; any other tick has nothing to answer, so the box is
+            --  cleared rather than left to take a later date unasked.
+            for Row in 1 .. Row_Count (Rows) loop
+               if Looks_Like_Address (Address_Of (Row))
+                 and then Ticked (Row)
+               then
+                  if Has_Cover and then Covering = 0 then
+                     Covering := Row;
+                  elsif Has_Cover then
+                     Untick (Row, "answered after " & Address_Of (Covering)
+                             & " had taken "
+                             & Schedule_Dates.Iso_Image (Cover_Date));
+                  elsif Shown and then Is_Over (Shown_Date) then
+                     Untick (Row, "covered "
+                             & Schedule_Dates.Iso_Image (Shown_Date)
+                             & ", which has been and gone");
                   else
-                     Write (Handle, 1, Column_Type (Substitute_Date),
-                            Schedule_Dates.Iso_Image (Open_Date.Date));
-                  end if;
-               elsif Shown then
-                  Log (Tab & ": " & Schedule_Dates.Iso_Image (Date)
-                       & " is covered, so no substitute is being asked about"
-                       & " it"
-                       & (if Dry_Run then ""
-                          else "; clearing it above their date column"));
-                  if not Dry_Run then
-                     Write (Handle, 1, Column_Type (Substitute_Date), "");
+                     Untick (Row, "ticked the substitute box, but "
+                             & (if Shown
+                                then Schedule_Dates.Iso_Image (Shown_Date)
+                                     & " is somebody else's now"
+                                elsif not Open_Date.Found
+                                then "the tab has no date to cover"
+                                else Schedule_Dates.Iso_Image
+                                       (Open_Date.Date)
+                                     & " wants no substitute"));
                   end if;
                end if;
-            end Show_Date;
-         begin
-            --  Those who have already taken a date, first: a tick below them
-            --  must not be given a date one of these rows is covering.
-            for Row in 1 .. Row_Count (Rows) loop
-               declare
-                  Address : constant String := Address_Of (Row);
-                  Valid   : Boolean;
-                  Date    : Schedule_Dates.Day_Number;
-               begin
-                  Schedule_Dates.Parse (Written (Row), Valid, Date);
-                  if Looks_Like_Address (Address) and then Valid then
-                     if Date >= Today then
-                        Taken.Include (Date);
-                        People.Append
-                          (Substitute_Person (Row, Tab_Date_Of (Date)));
-                     else
-                        Log (Tab & ": " & Address & " covered "
-                             & Schedule_Dates.Iso_Image (Date)
-                             & ", which has passed"
-                             & (if Dry_Run then "" else "; clearing the row"));
-                        if not Dry_Run then
-                           Write (Handle, Row,
-                                  Column_Type (Substitute_Column), "FALSE");
-                           Write (Handle, Row,
-                                  Column_Type (Substitute_Date), "");
-                        end if;
-                     end if;
-                  end if;
-               end;
             end loop;
 
-            --  Those who have just answered.
-            for Row in 1 .. Row_Count (Rows) loop
-               declare
-                  Address : constant String := Address_Of (Row);
-                  Valid   : Boolean;
-                  Date    : Schedule_Dates.Day_Number;
-               begin
-                  Schedule_Dates.Parse (Written (Row), Valid, Date);
-                  if Looks_Like_Address (Address) and then Ticked (Row)
-                    and then not Valid
-                  then
-                     if Open_Date.Found
-                       and then not Taken.Contains (Open_Date.Date)
-                     then
-                        Log (Tab & ": " & Address & " is covering "
-                             & Schedule_Dates.Long_Image (Open_Date.Date));
-                        Taken.Include (Open_Date.Date);
-                        if not Dry_Run then
-                           Write (Handle, Row,
-                                  Column_Type (Substitute_Date),
-                                  Schedule_Dates.Iso_Image (Open_Date.Date));
-                        end if;
-                        People.Append (Substitute_Person (Row, Open_Date));
-                     else
-                        --  Ticked for a date that is nobody's to take now:
-                        --  somebody signed up, or another substitute answered
-                        --  first. The box is cleared, so that a tick meant
-                        --  for one date cannot take a later one unasked.
-                        Log (Tab & ": " & Address & " ticked the substitute"
-                             & " box, but "
-                             & (if not Open_Date.Found
-                                then "the tab has no date to cover"
-                                else Schedule_Dates.Iso_Image (Open_Date.Date)
-                                     & " is covered already")
-                             & (if Dry_Run then "" else "; clearing the box"));
-                        if not Dry_Run then
-                           Write (Handle, Row,
-                                  Column_Type (Substitute_Column), "FALSE");
-                        end if;
-                     end if;
-                  end if;
-               end;
-            end loop;
+            --  A date a substitute holds counts as filled, which stops the
+            --  notices about it, and earns them the reminders for it in this
+            --  very check.
+            if Covering /= 0 then
+               Log (Tab & ": " & Address_Of (Covering) & " is covering "
+                    & Schedule_Dates.Long_Image (Cover_Date));
+               Taken.Include (Cover_Date);
+               People.Append
+                 (Substitute_Person (Covering, Tab_Date_Of (Cover_Date)));
+            end if;
 
-            --  Last, with everybody's answer in: whether the date still
-            --  needs somebody, and who to ask about it.
-            Show_Date;
+            --  What the cell should say now, with everybody's answer in: the
+            --  date somebody is covering, or the date still being asked
+            --  about, or nothing at all.
+            if Covering /= 0 then
+               Say_Date (Cover_Date,
+                         Address_Of (Covering) & " is covering it");
+            elsif Needed then
+               Say_Date (Open_Date.Date, "nobody has signed up for it");
+            elsif Shown then
+               Say_Date (0,
+                         (if Is_Over (Shown_Date)
+                          then Schedule_Dates.Iso_Image (Shown_Date)
+                               & " has been and gone"
+                          else Schedule_Dates.Iso_Image (Shown_Date)
+                               & " is signed up for"));
+            end if;
 
-            --  Still nobody for the date: ask the substitutes. The ask opens
-            --  with the early warning, so the rota has had first refusal,
-            --  and then stays open right up to the date: the last few days
-            --  are when a substitute is needed most, and the sent log keeps
-            --  anybody from being asked twice.
-            if Open_Date.Found
-              and then not Taken.Contains (Open_Date.Date)
-            then
+            --  Still nobody for the date: ask the substitutes. The ask
+            --  opens with the early warning, so the rota has had first
+            --  refusal, and stays open right up to the event, the last few
+            --  days being when a substitute is needed most; the sent log
+            --  keeps anybody from being asked twice, and Needed closes the
+            --  ask once the event has been and gone.
+            if Needed and then not Taken.Contains (Open_Date.Date) then
                declare
                   Ahead      : constant Schedule_Dates.Day_Number :=
                     Schedule_Dates.Day_Number (Early_Days);
@@ -3901,7 +3953,7 @@ procedure Emailer is
                              & "|substitute";
                         begin
                            if Looks_Like_Address (Address)
-                             and then Written (Row) = ""
+                             and then not Ticked (Row)
                            then
                               for Channel in Channel_Kind loop
                                  declare
