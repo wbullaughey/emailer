@@ -1,6 +1,23 @@
 --  Calendar dates as whole day numbers, and reading them from sheet cells.
 
+with Ada.Calendar;
+
 package Schedule_Dates is
+
+   --  What the program takes now to be: the clock, moved on by Days whole
+   --  days and by Time within the day, either of them negative to go back.
+   --  Both zero, which is how it starts, is the clock itself.
+   --
+   --  This is for trying a schedule out against dates that have not come:
+   --  everything here that asks what day or what time it is goes through the
+   --  one offset, so a single call moves the program's whole idea of when it
+   --  is, and nothing else in the program has to know.
+   procedure Set_Now_Offset (Days : Integer; Time : Duration);
+
+   --  The date and time now, as the offset leaves it, for stamping a line of
+   --  a log: the stamp and the dates the program works from then say the same
+   --  thing, and a log the program reads back is read as it was written.
+   function Now return Ada.Calendar.Time;
 
    --  Days since 1970-01-01.
    type Day_Number is new Integer;

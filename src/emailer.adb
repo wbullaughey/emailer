@@ -264,6 +264,13 @@ procedure Emailer is
       Say ("  --dry-run          show each person's next email as it will be"
            & " sent, send nothing");
       Say ("  --once             check the schedule once, then exit");
+      Say ("  --offset-days=N    run as though it were N days from now, to"
+           & " try a schedule out against dates that have not come. Negative"
+           & " goes back. Everything the program does with a date or a time"
+           & " follows, the log's own stamps and the sent log's with it");
+      Say ("  --offset-time=H:MM as --offset-days, within the day: H, H:MM"
+           & " or H:MM:SS, with a leading minus to go back. The two may be"
+           & " given together");
       Say ("  --roll-only        roll each Dynamic schedule's dates on and"
            & " send nothing, then exit. Drops the columns more than"
            & " AGE_WEEKS weeks past and adds as many at the end, which a"
@@ -293,7 +300,7 @@ procedure Emailer is
    begin
       Ada.Text_IO.Put_Line
         (Ada.Calendar.Formatting.Image
-           (Ada.Calendar.Clock,
+           (Schedule_Dates.Now,
             Time_Zone => Ada.Calendar.Time_Zones.UTC_Time_Offset)
          & "  "
          & (if Log_Prefix = Null_Unbounded_String then ""
@@ -799,6 +806,15 @@ procedure Emailer is
    end Last_Schedule_Row;
    Dry_Run        : Boolean := False;
    Once           : Boolean := False;
+   --  --offset-days and --offset-time: what this run is to take the date and
+   --  the time to be, as a number of days and a time within the day, either
+   --  of them negative to go back. They are for trying a schedule out
+   --  against dates that have not come: an ordinary run leaves them at zero
+   --  and zero, which is the clock itself. Schedule_Dates is told once, at
+   --  the end of the command line, and everything that asks the date or the
+   --  time asks it.
+   Offset_Days    : Integer := 0;
+   Offset_Time    : Duration := 0.0;
    --  --tell: read a one-off message from standard input and email it to
    --  everyone on the tabs, once each, then exit. The message is saved in
    --  Tell_File, so --tell-redo can send it again without it being typed
@@ -1319,6 +1335,99 @@ procedure Emailer is
 
    procedure Parse_Command_Line is
       Count : Natural := 0;
+
+      --  Whether Argument is Name, alone or followed by =value.
+      function Matches (Argument, Name : String) return Boolean is
+        (Argument'Length >= Name'Length
+         and then Argument (Argument'First .. Argument'First + Name'Length - 1)
+                    = Name
+         and then (Argument'Length = Name'Length
+                   or else Argument (Argument'First + Name'Length) = '='));
+
+      --  What follows the equals sign. The value is part of the one
+      --  argument rather than the next one, which is worth saying plainly
+      --  to anybody who writes it the other way.
+      function Value_Of (Argument, Name : String) return String is
+      begin
+         if Argument'Length = Name'Length then
+            raise Usage_Error with
+              Name & " takes a value, written " & Name & "=...";
+         end if;
+         return Argument (Argument'First + Name'Length + 1 .. Argument'Last);
+      end Value_Of;
+
+      --  A whole number, with a sign of its own or without.
+      function Whole (Name, Text : String) return Integer is
+         Digits_From : constant Natural :=
+           (if Text'Length > 0
+              and then (Text (Text'First) = '-'
+                        or else Text (Text'First) = '+')
+            then Text'First + 1 else Text'First);
+      begin
+         if Digits_From > Text'Last then
+            raise Usage_Error with Name & " needs a number of days";
+         end if;
+         for I in Digits_From .. Text'Last loop
+            if Text (I) not in '0' .. '9' then
+               raise Usage_Error with
+                 Name & ": " & Text & " is not a number of days";
+            end if;
+         end loop;
+         return Integer'Value (Text);
+      exception
+         when Constraint_Error =>
+            raise Usage_Error with Name & ": " & Text & " is too large";
+      end Whole;
+
+      --  A time within the day, written H, H:MM or H:MM:SS, with a leading
+      --  minus to go back. The first part is hours whichever way it is
+      --  written, so --offset-time=4 is four hours on.
+      function Span (Name, Text : String) return Duration is
+         Scale    : constant array (1 .. 3) of Duration :=
+           (3600.0, 60.0, 1.0);
+         Negative : constant Boolean :=
+           Text'Length > 0 and then Text (Text'First) = '-';
+         Rest     : constant String :=
+           (if Text'Length > 0
+              and then (Negative or else Text (Text'First) = '+')
+            then Text (Text'First + 1 .. Text'Last)
+            else Text);
+         Total    : Duration := 0.0;
+         First    : Natural := Rest'First;
+         Part     : Natural := 0;
+
+         procedure Complain is
+         begin
+            raise Usage_Error with
+              Name & ": " & Text & " is not a time; write H, H:MM or H:MM:SS";
+         end Complain;
+
+      begin
+         if Rest'Length = 0 then
+            Complain;
+         end if;
+         --  One past the end closes the last part, so each is taken the
+         --  same way whether a colon or the end of the text ends it.
+         for I in Rest'First .. Rest'Last + 1 loop
+            if I > Rest'Last or else Rest (I) = ':' then
+               Part := Part + 1;
+               if Part > Scale'Last or else I = First then
+                  Complain;
+               end if;
+               Total := Total
+                 + Duration (Natural'Value (Rest (First .. I - 1)))
+                   * Scale (Part);
+               First := I + 1;
+            elsif Rest (I) not in '0' .. '9' then
+               Complain;
+            end if;
+         end loop;
+         return (if Negative then -Total else Total);
+      exception
+         when Constraint_Error =>
+            raise Usage_Error with Name & ": " & Text & " is too long a time";
+      end Span;
+
    begin
       --  The command line carries only how this run behaves and the one
       --  argument naming the Scheduler sheet. The program-wide settings are
@@ -1332,6 +1441,12 @@ procedure Emailer is
                Dry_Run := True;
             elsif A = "--once" then
                Once := True;
+            elsif Matches (A, "--offset-days") then
+               Offset_Days := Whole ("--offset-days",
+                                     Value_Of (A, "--offset-days"));
+            elsif Matches (A, "--offset-time") then
+               Offset_Time := Span ("--offset-time",
+                                    Value_Of (A, "--offset-time"));
             elsif A = "--roll-only" then
                Roll_Only := True;
                Once := True;
@@ -1359,6 +1474,19 @@ procedure Emailer is
 
       if Count < 1 then
          raise Usage_Error with "expected the Scheduler spreadsheet URL";
+      end if;
+
+      --  Before anything asks the date: from here on, what the program takes
+      --  now to be is what these two say, and an ordinary run says nothing,
+      --  having left them at zero and zero. A run that is pretending says so
+      --  in the log, so that nobody reads its dates as the real ones.
+      Schedule_Dates.Set_Now_Offset (Offset_Days, Offset_Time);
+      if Offset_Days /= 0 or else Offset_Time /= 0.0 then
+         Log ("running as though it were "
+              & Ada.Calendar.Formatting.Image
+                  (Schedule_Dates.Now,
+                   Time_Zone => Ada.Calendar.Time_Zones.UTC_Time_Offset)
+              & ", not the time now");
       end if;
 
       if Roll_Only and then (Tell or else Tell_Redo) then
@@ -1837,7 +1965,7 @@ procedure Emailer is
       Row          : Natural := 0;
       Checked_Text : constant String :=
         Ada.Calendar.Formatting.Image
-          (Ada.Calendar.Clock,
+          (Schedule_Dates.Now,
            Time_Zone => Ada.Calendar.Time_Zones.UTC_Time_Offset);
       Note_Text    : constant String :=
         "written by the emailer program, built " & Build_Info.Built_At;

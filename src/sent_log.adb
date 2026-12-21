@@ -149,7 +149,7 @@ package body Sent_Log is
       end if;
       Put_Line (File,
                 Ada.Calendar.Formatting.Image
-                  (Ada.Calendar.Clock,
+                  (Schedule_Dates.Now,
                    Time_Zone => Ada.Calendar.Time_Zones.UTC_Time_Offset)
                 & Separator & (if Name = "" then "-" else On_One_Line (Name))
                 & Separator & (if About = "" then "-" else On_One_Line (About))
