@@ -99,6 +99,13 @@ package body Gmail_Smtp is
    is
       Result : Unbounded_String := To_Unbounded_String
         ("From: " & Mailbox ("", From_Address) & CRLF
+         --  Replies go to the return address even when the From does not.
+         --  Gmail rewrites From to the account that signed in unless the
+         --  return address is a verified "send as" alias of it, and says so
+         --  only in an X-Google-Original-From header the reader never sees,
+         --  so a reply went to the login account and not to whoever asked
+         --  for the reminder. Reply-To it leaves alone.
+         & "Reply-To: " & Mailbox ("", From_Address) & CRLF
          & "To: " & Mailbox (To_Name, To_Address) & CRLF
          & "Subject: " & Header_Text (Subject) & CRLF
          & "Date: " & Date_Header & CRLF

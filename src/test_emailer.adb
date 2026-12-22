@@ -228,6 +228,9 @@ begin
    begin
       Check (Contains (Message, "To: ""Ann \""A\"" Lee"" <ann@example.com>"
                                 & ASCII.CR & ASCII.LF), "compose To");
+      --  Gmail may overwrite From, so this is what a reply follows.
+      Check (Contains (Message, "Reply-To: <me@gmail.com>"
+                                & ASCII.CR & ASCII.LF), "compose Reply-To");
       Check (Contains (Message, "Subject: Reminder Bcc: x@y.z" & ASCII.CR),
              "compose strips header injection");
       Check (Contains (Message, ASCII.CR & ASCII.LF & ASCII.CR & ASCII.LF
