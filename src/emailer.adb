@@ -634,7 +634,6 @@ procedure Emailer is
    --  per-schedule settings that Save and Load carry.
    System_Address : Unbounded_String;
 
-
    --  Where a failure is reported: sends that fail, tabs that cannot be
    --  read, status-tab writes that fail, and the notice that the program
    --  stopped. SYSTEM_EMAIL takes them when the Scheduler sheet names one,
@@ -2019,6 +2018,13 @@ procedure Emailer is
          end if;
       end loop;
       Notes.Clear;
+
+      --  Everything recorded above is on the page now. Add_Email holds its
+      --  line back in case a text to the same person follows, and only the
+      --  next Add_Email writes it; the last line of a batch has no next one,
+      --  so without this it stays held and is never written. The mail has
+      --  gone, so a line left unwritten means the next run sends it again.
+      Sent.Write_Held;
 
       --  The outcomes have been read, so the batch can go. Until this the
       --  tickets above still answer; after it none of them does, and the
@@ -3658,7 +3664,7 @@ procedure Emailer is
                          Data     : Ada_Lib.Sheet.Grid_Type)
    is
       use Ada_Lib.Sheet;
-      use type Schedule_Dates.Day_Number;
+--    use type Schedule_Dates.Day_Number;
 
       Tab      : constant String := Tab_Name (Schedule);
       Today    : constant Schedule_Dates.Day_Number := Schedule_Dates.Today;
@@ -4055,7 +4061,7 @@ procedure Emailer is
          function Has_Tab (Name : String) return Boolean is
          begin
             declare
-               Probe : Handle_Type := Open (Book, Name);
+               Probe : constant Handle_Type := Open (Book, Name);
             begin
                return Is_Open (Probe);
             end;
@@ -4366,7 +4372,7 @@ procedure Emailer is
               (if Has_Tab (Named) then Named else "Substitutes");
          begin
             declare
-               Handle : Handle_Type := Open (Book, Name);
+               Handle : constant Handle_Type := Open (Book, Name);
                Rows   : constant Grid_Type := Read_All (Handle, Unformatted);
             begin
                Use_Tab (Handle, Rows);
