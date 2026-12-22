@@ -703,6 +703,80 @@ begin
       end loop;
    end;
 
+   --  Holding mail for a batch. Nothing here reaches Gmail: Hold composes
+   --  the message and puts it by, and only Send_Held would send it.
+   declare
+      use type Gmail_Smtp.Ticket;
+      First  : Gmail_Smtp.Ticket;
+      Second : Gmail_Smtp.Ticket;
+   begin
+      Check (Gmail_Smtp.Held_Count = 0, "nothing held to begin with");
+      First := Gmail_Smtp.Hold
+        (Login_Address => "sender@example.com",
+         From_Address  => "sender@example.com",
+         App_Password  => "not a real password",
+         To_Name       => "Someone",
+         To_Address    => "someone@example.com",
+         Subject       => "first",
+         Body_Text     => "one" & ASCII.LF);
+      Check (Gmail_Smtp.Held_Count = 1, "one held");
+      Second := Gmail_Smtp.Hold
+        (Login_Address => "sender@example.com",
+         From_Address  => "sender@example.com",
+         App_Password  => "not a real password",
+         To_Name       => "",
+         To_Address    => "other@example.com",
+         Subject       => "second",
+         Body_Text     => "two" & ASCII.LF);
+      Check (Gmail_Smtp.Held_Count = 2, "two held");
+      Check (First /= Second, "each held message has its own ticket");
+
+      --  Waiting is neither sent nor in trouble. A caller that took either
+      --  for an answer would write a message into the sent log that has not
+      --  gone anywhere, and the next run would not send it.
+      Check (not Gmail_Smtp.Sent (First), "a held message is not sent yet");
+      Check (not Gmail_Smtp.Sent (Second), "nor the second");
+      Check_Equal (Gmail_Smtp.Trouble (First), "",
+                   "and it is not in trouble either");
+
+      --  A ticket for nothing answers for nothing, whatever is held.
+      Check (not Gmail_Smtp.Sent (Gmail_Smtp.No_Message),
+             "no message is never sent");
+      Check_Equal (Gmail_Smtp.Trouble (Gmail_Smtp.No_Message), "",
+                   "and has nothing to say");
+
+      Gmail_Smtp.Forget_Held;
+      Check (Gmail_Smtp.Held_Count = 0, "letting go empties the queue");
+      Check (not Gmail_Smtp.Sent (First),
+             "a spent ticket answers nothing");
+   end;
+
+   --  An address that cannot be sent to at all is refused where it is held,
+   --  which costs no connection to find out.
+   declare
+      Refused : Boolean := False;
+   begin
+      begin
+         declare
+            Nowhere : constant Gmail_Smtp.Ticket := Gmail_Smtp.Hold
+              (Login_Address => "sender@example.com",
+               From_Address  => "sender@example.com",
+               App_Password  => "not a real password",
+               To_Name       => "",
+               To_Address    => "not an address",
+               Subject       => "nowhere",
+               Body_Text     => "");
+         begin
+            Check (not Gmail_Smtp.Sent (Nowhere), "unreachable");
+         end;
+      exception
+         when Gmail_Smtp.Send_Error =>
+            Refused := True;
+      end;
+      Check (Refused, "a bad address is refused where it is held");
+      Check (Gmail_Smtp.Held_Count = 0, "and nothing is left held");
+   end;
+
    --  What a failed transfer is allowed to say. curl is run verbose so that
    --  a refusal can be quoted, and its verbose output carries the login and
    --  the password on the lines curl sent; what comes out of here goes into

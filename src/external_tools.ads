@@ -30,6 +30,12 @@ package External_Tools is
    --  exit code to curl, and only the server distinguishes them.
    procedure Curl_Transfer (Config : String);
 
+   --  Run curl with Config for several transfers at once, and give back
+   --  everything it printed. Each transfer's outcome is in there, written
+   --  by curl for the caller to read, so a transfer that was refused is not
+   --  an error here and does not raise: only curl not running at all does.
+   function Curl_Several (Config : String) return String;
+
    --  What went wrong, read out of curl's verbose output: the replies the
    --  far end sent that carry a 4xx or 5xx code, and curl's own verdict.
    --

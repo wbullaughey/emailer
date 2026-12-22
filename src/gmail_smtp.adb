@@ -1,4 +1,5 @@
 with Ada.Calendar;
+with Ada.Containers.Vectors;
 with Ada.Calendar.Formatting;
 with Ada.Calendar.Time_Zones; use type Ada.Calendar.Time_Zones.Time_Offset;
 with Ada.Exceptions;
@@ -119,6 +120,251 @@ package body Gmail_Smtp is
       return To_String (Result);
    end Compose;
 
+   --  A message composed and waiting for Send_Held.
+   type Waiting is record
+      Login    : Unbounded_String;
+      Password : Unbounded_String;
+      To       : Unbounded_String;
+      Who      : Unbounded_String;   --  for the failure message
+      File     : Unbounded_String;   --  the composed message on disk
+      Tried    : Boolean := False;   --  given to curl once already
+      Went     : Boolean := False;
+      Why_Not  : Unbounded_String;
+   end record;
+
+   package Waiting_Lists is new Ada.Containers.Vectors (Positive, Waiting);
+
+   Queue : Waiting_Lists.Vector;
+   Place : Unbounded_String;   --  the directory the messages are written in
+
+   procedure Check_Addresses
+     (Login_Address, From_Address, To_Address : String) is
+   begin
+      if not Valid_Address (Login_Address) then
+         raise Send_Error with
+           "invalid login address """ & Login_Address & """";
+      elsif not Valid_Address (From_Address) then
+         raise Send_Error with
+           "invalid return address """ & From_Address & """";
+      elsif not Valid_Address (To_Address) then
+         raise Send_Error with "invalid address """ & To_Address & """";
+      end if;
+   end Check_Addresses;
+
+   --  Errors are ignored: once the mail is sent, not being able to clean up
+   --  must not make it look as if it was not.
+   procedure Forget_Place is
+   begin
+      if Place /= Null_Unbounded_String then
+         Ada_Lib.Directory.Delete
+           (To_String (Place), Ada_Lib.Directory.Allow_Directories,
+            Ignore_Errors => True);
+         Place := Null_Unbounded_String;
+      end if;
+   end Forget_Place;
+
+   function Hold
+     (Login_Address : String;
+      From_Address  : String;
+      App_Password  : String;
+      To_Name       : String;
+      To_Address    : String;
+      Subject       : String;
+      Body_Text     : String) return Ticket
+   is
+      File : Unbounded_String;
+   begin
+      Check_Addresses (Login_Address, From_Address, To_Address);
+      if Place = Null_Unbounded_String then
+         Place := To_Unbounded_String
+                    (Ada_Lib.Directory.Make_Private_Directory);
+      end if;
+      File := Place & "/message"
+              & Ada.Strings.Fixed.Trim
+                  (Natural'Image (Natural (Queue.Length) + 1),
+                   Ada.Strings.Both)
+              & ".eml";
+      Ada_Lib.Directory.Write_File
+        (To_String (File), Compose (From_Address, To_Name, To_Address,
+                                    Subject, Body_Text));
+      Queue.Append ((Login    => To_Unbounded_String (Login_Address),
+                     Password => To_Unbounded_String (App_Password),
+                     To       => To_Unbounded_String (To_Address),
+                     Who      => To_Unbounded_String
+                                   (if To_Name = "" then To_Address
+                                    else To_Name),
+                     File     => File,
+                     Tried    => False,
+                     Went     => False,
+                     Why_Not  => Null_Unbounded_String));
+      return Ticket (Queue.Last_Index);
+   end Hold;
+
+   function Held_Count return Natural is (Natural (Queue.Length));
+
+   --  Past anything the queue can hold, so Sent says no and Trouble says
+   --  nothing, which is the truth about a message that was never held.
+   function No_Message return Ticket is (Ticket'Last);
+
+   procedure Forget_Held is
+   begin
+      Queue.Clear;
+      Forget_Place;
+   end Forget_Held;
+
+   function Sent (What : Ticket) return Boolean is
+     (Positive (What) <= Queue.Last_Index
+      and then Queue (Positive (What)).Went);
+
+   function Trouble (What : Ticket) return String is
+     (if Positive (What) <= Queue.Last_Index
+      then To_String (Queue (Positive (What)).Why_Not) else "");
+
+   --  The marker curl writes for each transfer, which carries the number of
+   --  the message it is about, so the answers are read by name and not by
+   --  the order they come out in. curl writes them to standard output and
+   --  the verbose trace to standard error, and the two arrive mixed.
+   Mark : constant String := "[[emailer ";
+
+   --  One message as curl options. Numbered 0 asks for no marker, for a
+   --  lone message whose fate is the whole run's exit code.
+   --
+   --  The URL path is the name curl greets the server with. The login and
+   --  the envelope sender are the account that signed in; the From_Address
+   --  the recipient sees is in the message itself, put there by Compose, so
+   --  it may be a "send as" alias of the login account.
+   function One_Transfer
+     (Login, Password, To_Address, Message : String;
+      Numbered : Natural) return String
+   is
+      use External_Tools;
+   begin
+      return "url = " & Config_Quote
+               ("smtps://smtp.gmail.com:465/"
+                & Login (Ada.Strings.Fixed.Index (Login, "@") + 1
+                         .. Login'Last)) & LF
+        & "ssl-reqd" & LF
+        & "user = " & Config_Quote (Login & ":" & Password) & LF
+        & "mail-from = " & Config_Quote (Login) & LF
+        & "mail-rcpt = " & Config_Quote (To_Address) & LF
+        & "upload-file = " & Config_Quote (Message) & LF
+        & (if Numbered = 0 then ""
+           else "write-out = " & Config_Quote
+                  (Mark & Ada.Strings.Fixed.Trim (Natural'Image (Numbered),
+                                                  Ada.Strings.Both)
+                   & " %{exitcode} %{response_code} %{errormsg}]]") & LF);
+   end One_Transfer;
+
+   procedure Send_Held is
+      use External_Tools;
+      Config : Unbounded_String;
+   begin
+      if Queue.Is_Empty then
+         return;
+      end if;
+
+      for I in Queue.First_Index .. Queue.Last_Index loop
+         declare
+            This : Waiting renames Queue (I);
+            Host : constant String := To_String (This.Login);
+         begin
+            if This.Tried then
+               --  Sent, or tried and refused, by an earlier call. Asking
+               --  curl again would send it twice.
+               goto Continue;
+            end if;
+            This.Tried := True;
+            if Config /= Null_Unbounded_String then
+               --  Starts another transfer, and only once there is one to
+               --  follow: leading with this would describe a transfer with
+               --  nothing in it. curl sends what follows over the connection
+               --  it is already logged in on, when the host and the login
+               --  are the same; a message from another account opens its
+               --  own, which is curl's affair and not this program's.
+               Append (Config, "next" & LF);
+            end if;
+            Append (Config,
+                    One_Transfer (Host, To_String (This.Password),
+                                  To_String (This.To), To_String (This.File),
+                                  Numbered => I));
+         end;
+         <<Continue>>
+      end loop;
+
+      declare
+         Report : constant String := Curl_Several (To_String (Config));
+         Said   : constant String := Server_Trouble (Report);
+
+         --  What curl said about message I, between its marker and the "]]"
+         --  that closes it: the exit code, the last reply from the server,
+         --  and curl's own words for the exit code.
+         function Answer (I : Positive) return String is
+            Opens : constant String :=
+              Mark & Ada.Strings.Fixed.Trim (Positive'Image (I),
+                                             Ada.Strings.Both) & " ";
+            From  : constant Natural :=
+              Ada.Strings.Fixed.Index (Report, Opens);
+            Shut  : Natural;
+         begin
+            if From = 0 then
+               return "";
+            end if;
+            Shut := Ada.Strings.Fixed.Index (Report, "]]", From);
+            if Shut = 0 then
+               Shut := Report'Last + 1;
+            end if;
+            return Report (From + Opens'Length .. Shut - 1);
+         end Answer;
+
+      begin
+         for I in Queue.First_Index .. Queue.Last_Index loop
+            declare
+               This : Waiting renames Queue (I);
+               Told : constant String := Answer (I);
+            begin
+               if This.Went
+                 or else This.Why_Not /= Null_Unbounded_String
+               then
+                  --  Settled by an earlier call, and not sent again by this
+                  --  one: what curl has just said is about other messages.
+                  goto Next;
+               end if;
+               if Told'Length >= 2 and then Told (Told'First .. Told'First + 1)
+                                            = "0 "
+               then
+                  --  Exit code nought, from curl, about this message.
+                  This.Went := True;
+               elsif Told = "" then
+                  --  curl never got to this one, or never said. Not sent is
+                  --  the only safe reading.
+                  This.Why_Not := To_Unbounded_String
+                    ("curl said nothing about this message"
+                     & (if Said = "" then "" else ": " & Said));
+               else
+                  This.Why_Not := To_Unbounded_String
+                    ("curl exit " & Told
+                     & (if Said = "" then "" else "; " & Said));
+               end if;
+            end;
+            <<Next>>
+         end loop;
+      end;
+      Forget_Place;
+   exception
+      when E : others =>
+         --  Nothing was heard about any of them, so none of them went.
+         declare
+            Why : constant String := Ada.Exceptions.Exception_Message (E);
+         begin
+            for I in Queue.First_Index .. Queue.Last_Index loop
+               if not Queue (I).Went then
+                  Queue (I).Why_Not := To_Unbounded_String (Why);
+               end if;
+            end loop;
+         end;
+         Forget_Place;
+   end Send_Held;
+
    procedure Send
      (Login_Address : String;
       From_Address  : String;
@@ -128,53 +374,34 @@ package body Gmail_Smtp is
       Subject       : String;
       Body_Text     : String)
    is
-      use External_Tools;
-   begin
-      if not Valid_Address (Login_Address) then
-         raise Send_Error with "invalid login address """ & Login_Address & """";
-      elsif not Valid_Address (From_Address) then
-         raise Send_Error with "invalid return address """ & From_Address & """";
-      elsif not Valid_Address (To_Address) then
-         raise Send_Error with "invalid address """ & To_Address & """";
-      end if;
+      --  On a connection of its own, and without touching the queue. A
+      --  caller that wants the answer now is usually one that cannot wait
+      --  for it -- the notice sent as the program dies -- and mail held for
+      --  the batch must still be there afterwards for whoever holds it.
+      Dir     : constant String := Ada_Lib.Directory.Make_Private_Directory;
+      Message : constant String := Dir & "/message.eml";
 
-      declare
-         Dir     : constant String :=
-           Ada_Lib.Directory.Make_Private_Directory;
-         Message : constant String := Dir & "/message.eml";
-
-         --  Errors are ignored: once the email is sent, not being able to
-         --  clean up must not make it look as if it was not.
-         procedure Delete_Directory is
-         begin
-            Ada_Lib.Directory.Delete
-              (Dir, Ada_Lib.Directory.Allow_Directories,
-               Ignore_Errors => True);
-         end Delete_Directory;
+      --  Errors are ignored: once the email is sent, not being able to
+      --  clean up must not make it look as if it was not.
+      procedure Delete_Directory is
       begin
-         Ada_Lib.Directory.Write_File
-           (Message, Compose (From_Address, To_Name, To_Address,
-                              Subject, Body_Text));
-         --  The URL path is the name curl greets the server with. The login
-         --  and the envelope sender are the account that signed in; the
-         --  From_Address the recipient sees is set in the message itself, by
-         --  Compose, so it may be a "send as" alias of the login account.
-         Curl_Transfer
-           ("url = " & Config_Quote
-              ("smtps://smtp.gmail.com:465/"
-               & Login_Address (Ada.Strings.Fixed.Index (Login_Address, "@") + 1
-                                .. Login_Address'Last)) & LF
-            & "ssl-reqd" & LF
-            & "user = " & Config_Quote (Login_Address & ":" & App_Password) & LF
-            & "mail-from = " & Config_Quote (Login_Address) & LF
-            & "mail-rcpt = " & Config_Quote (To_Address) & LF
-            & "upload-file = " & Config_Quote (Message) & LF);
+         Ada_Lib.Directory.Delete
+           (Dir, Ada_Lib.Directory.Allow_Directories, Ignore_Errors => True);
+      end Delete_Directory;
+
+   begin
+      Check_Addresses (Login_Address, From_Address, To_Address);
+      Ada_Lib.Directory.Write_File
+        (Message, Compose (From_Address, To_Name, To_Address, Subject,
+                           Body_Text));
+      External_Tools.Curl_Transfer
+        (One_Transfer (Login_Address, App_Password, To_Address, Message,
+                       Numbered => 0));
+      Delete_Directory;
+   exception
+      when E : others =>
          Delete_Directory;
-      exception
-         when E : others =>
-            Delete_Directory;
-            raise Send_Error with Ada.Exceptions.Exception_Message (E);
-      end;
+         raise Send_Error with Ada.Exceptions.Exception_Message (E);
    end Send;
 
 end Gmail_Smtp;

@@ -634,9 +634,6 @@ procedure Emailer is
    --  per-schedule settings that Save and Load carry.
    System_Address : Unbounded_String;
 
-   --  Still owed. At boot the network is often not up yet, so the note is
-   --  tried again each cycle until it gets through.
-   System_Notice_Owed : Boolean := True;
 
    --  Where a failure is reported: sends that fail, tabs that cannot be
    --  read, status-tab writes that fail, and the notice that the program
@@ -1879,6 +1876,167 @@ procedure Emailer is
       end case;
    end Record_Sent;
 
+   --  Mail made ready during one check of a tab, and what is owed once it
+   --  has gone.
+   --
+   --  An email is no longer sent where it stands. It is held, and all of a
+   --  check's email goes out together over one connection, because every
+   --  message asked for on its own costs a login and Gmail refuses a burst
+   --  of those. Two things follow, and both are the reason this list
+   --  exists.
+   --
+   --  Nothing may be written to the sent log until the mail has actually
+   --  gone. A line written any earlier would stop the next run from sending
+   --  a message this one never managed to send, which is a reminder nobody
+   --  gets; a line written late only risks sending it twice, and the batch
+   --  going out is the last thing that can fail.
+   --
+   --  And the lines must be written in the order the messages were made
+   --  ready. An email and a text with the same key share one line in the
+   --  log, which works only if the email is recorded first -- as it was
+   --  when each message was sent where it stood. A text goes out where it
+   --  stands still, Twilio being a different business from Gmail, and is
+   --  listed here only to keep that order.
+   type Posted_Kind is
+     (Held_Email,   --  waiting for the batch; ask the ticket how it went
+      Sent_Text,    --  already gone, and already spoken of in the log
+      Pretended);   --  a dry run: counted, recorded nowhere
+
+   type Posted_Mail is record
+      Kind    : Posted_Kind := Pretended;
+      Mail    : Gmail_Smtp.Ticket := Gmail_Smtp.No_Message;
+      Who     : Person;
+      Channel : Channel_Kind := By_Email;
+      Key     : Unbounded_String;   --  "" records nothing
+      About   : Unbounded_String;
+      To_Name : Unbounded_String;
+      Where   : Unbounded_String;   --  address or number, for the log line
+      Tab     : Unbounded_String;
+      Row     : Natural := 0;
+   end record;
+
+   package Posted_Lists is new Ada.Containers.Vectors (Positive, Posted_Mail);
+
+   Posted : Posted_Lists.Vector;
+
+   --  A note from the program about itself, held for the batch: the
+   --  startup notes and the still-running note. It is nobody's turn on a
+   --  schedule, so there is no Person and nothing to write in the sent log
+   --  unless Key says so.
+   type Posted_Note is record
+      Mail  : Gmail_Smtp.Ticket := Gmail_Smtp.No_Message;
+      Said  : Unbounded_String;   --  logged when it gets through
+      Blame : Unbounded_String;   --  logged when it does not, before the why
+      Mark  : Unbounded_String;   --  Notes_Sent key; "" marks nothing
+      Key   : Unbounded_String;   --  sent log key; "" records nothing
+      Who   : Unbounded_String;
+      About : Unbounded_String;
+   end record;
+
+   package Note_Lists is new Ada.Containers.Vectors (Positive, Posted_Note);
+
+   Notes : Note_Lists.Vector;
+
+   --  The notes of this run that have gone out. A startup note is owed once
+   --  per run and tried again every cycle until it gets through, and this
+   --  is what says it no longer is.
+   --
+   --  Keyed by the schedule rather than kept in a variable of its own per
+   --  schedule, because a note is now settled when the batch goes out, and
+   --  by then the settings loaded may be another schedule's. A note put by
+   --  under one schedule would clear another one's.
+   Notes_Sent : Text_Sets.Set;
+
+   --  Whether Key has already reached someone on Channel: written in the
+   --  sent log by an earlier run or an earlier check, or made ready in this
+   --  one and not yet written.
+   --
+   --  The sent log alone cannot answer it any more. Nothing is written
+   --  there until the mail has gone, so between a message being made ready
+   --  and the batch going out the log says no about a message that is about
+   --  to go -- and a caller asking whether someone has been written to
+   --  already, before writing to them again, would write twice.
+   function Reached (Key : String; Channel : Channel_Kind) return Boolean is
+     (Sent.Contains (Key & (if Channel = By_Text then "|text" else ""))
+      or else (for some Item of Posted =>
+                 Item.Key = Key and then Item.Channel = Channel));
+
+   --  Send everything held and settle up: say what went, write the sent
+   --  log, and report what did not, in the order the messages were made
+   --  ready. Went and Failed are the caller's own tally for the tab.
+   procedure Deliver_Posted (Went, Failed : in out Natural) is
+   begin
+      if Posted.Is_Empty and then Notes.Is_Empty then
+         return;
+      end if;
+      Gmail_Smtp.Send_Held;
+      for Item of Posted loop
+         declare
+            Tab     : constant String := To_String (Item.Tab);
+            To_Name : constant String := To_String (Item.To_Name);
+            Went_To : constant String := To_String (Item.Where);
+            Arrived : constant Boolean :=
+              Item.Kind /= Held_Email or else Gmail_Smtp.Sent (Item.Mail);
+         begin
+            if Arrived then
+               if Item.Kind = Held_Email then
+                  Log (Tab & ": sent to " & To_Name & " <" & Went_To & ">");
+               end if;
+               if Item.Key /= Null_Unbounded_String then
+                  Record_Sent (Item.Who, Item.Channel, To_String (Item.Key),
+                               To_String (Item.About));
+               end if;
+               Went := Went + 1;
+            else
+               Failed := Failed + 1;
+               declare
+                  Why : constant String :=
+                    Tab & ": could not reach " & Went_To
+                    & (if Item.Row = 0 then ""
+                       else " (row" & Natural'Image (Item.Row) & ")")
+                    & ": " & Gmail_Smtp.Trouble (Item.Mail);
+               begin
+                  Log (Why);
+                  Note_Problem (Why);
+               end;
+            end if;
+         end;
+      end loop;
+      Posted.Clear;
+
+      for Note of Notes loop
+         if Gmail_Smtp.Sent (Note.Mail) then
+            if Note.Mark /= Null_Unbounded_String then
+               Notes_Sent.Include (To_String (Note.Mark));
+            end if;
+            if Note.Key /= Null_Unbounded_String then
+               Sent.Add (To_String (Note.Key), To_String (Note.Who),
+                         To_String (Note.About));
+            end if;
+            Log (To_String (Note.Said));
+         else
+            Log (To_String (Note.Blame) & Gmail_Smtp.Trouble (Note.Mail));
+         end if;
+      end loop;
+      Notes.Clear;
+
+      --  The outcomes have been read, so the batch can go. Until this the
+      --  tickets above still answer; after it none of them does, and the
+      --  next check starts with an empty queue rather than sending this
+      --  one's mail a second time.
+      Gmail_Smtp.Forget_Held;
+   end Deliver_Posted;
+
+   --  Deliver anything still held where there is no tally to add it to:
+   --  after a tab has failed part way through, and at the end of a pass.
+   --  Mail made ready and not sent would otherwise sit in the queue, and
+   --  for a reminder that means nobody hears.
+   procedure Deliver_Stragglers is
+      Went, Failed : Natural := 0;
+   begin
+      Deliver_Posted (Went, Failed);
+   end Deliver_Stragglers;
+
    --  Send_Day is the day the email goes out: today for real sends, and
    --  for a dry run the day it will be sent, so the text reads as it will.
    procedure Send_Reminder
@@ -1890,7 +2048,13 @@ procedure Emailer is
       Send_Day      : Schedule_Dates.Day_Number;
       Job           : String := "";
       Description   : String := "";
-      Time          : String := "")
+      Time          : String := "";
+      --  What to write in the sent log once the message has gone, and
+      --  nothing when Key is empty. Send_Reminder writes it rather than the
+      --  caller because only it knows when the message actually went: the
+      --  email is held for the batch and settled up by Deliver_Posted.
+      Key           : String := "";
+      About         : String := "")
    is
       Pattern   : constant Reminder_Text.Template :=
         (if Channel = By_Text and then Messages.Has_Text
@@ -1950,6 +2114,20 @@ procedure Emailer is
                   Message     => Body_Text);
                Log (Tab & ": texted " & To_Name & " " & Number);
             end if;
+            --  Listed whether it was sent or only described, so that the
+            --  tally counts it and the sent log keeps the order in which
+            --  the messages were made ready.
+            Posted.Append
+              ((Kind    => (if Dry_Run then Pretended else Sent_Text),
+                Mail    => Gmail_Smtp.No_Message,
+                Who     => Who,
+                Channel => Channel,
+                Key     => To_Unbounded_String (if Dry_Run then "" else Key),
+                About   => To_Unbounded_String (About),
+                To_Name => To_Unbounded_String (To_Name),
+                Where   => To_Unbounded_String (Number),
+                Tab     => To_Unbounded_String (Tab),
+                Row     => Who.Row));
          end;
          return;
       end if;
@@ -1959,18 +2137,40 @@ procedure Emailer is
               & " to " & To_Name & " <" & Address & ">");
          Ada.Text_IO.Put_Line ("    Subject: " & Subject);
          Show_Body;
+         Posted.Append
+           ((Kind    => Pretended,
+             Mail    => Gmail_Smtp.No_Message,
+             Who     => Who,
+             Channel => Channel,
+             Key     => Null_Unbounded_String,
+             About   => To_Unbounded_String (About),
+             To_Name => To_Unbounded_String (To_Name),
+             Where   => To_Unbounded_String (Address),
+             Tab     => To_Unbounded_String (Tab),
+             Row     => Who.Row));
       else
          Log (Tab & ": sending to " & To_Name & " <" & Address & ">: "
               & Subject);
-         Gmail_Smtp.Send (Login_Address => Login_Account,
-                          From_Address => To_String (Return_Address),
-                          App_Password => To_String (App_Password),
-                          To_Name      => Name,
-                          To_Address   => Address,
-                          Subject      => Subject,
-                          Body_Text    => Body_Text);
-         --  Only reached when Gmail accepted the message.
-         Log (Tab & ": sent to " & To_Name & " <" & Address & ">");
+         --  Held, not sent: Deliver_Posted sends the lot over one
+         --  connection and says then whether this one got through.
+         Posted.Append
+           ((Kind    => Held_Email,
+             Mail    => Gmail_Smtp.Hold
+                          (Login_Address => Login_Account,
+                           From_Address  => To_String (Return_Address),
+                           App_Password  => To_String (App_Password),
+                           To_Name       => Name,
+                           To_Address    => Address,
+                           Subject       => Subject,
+                           Body_Text     => Body_Text),
+             Who     => Who,
+             Channel => Channel,
+             Key     => To_Unbounded_String (Key),
+             About   => To_Unbounded_String (About),
+             To_Name => To_Unbounded_String (To_Name),
+             Where   => To_Unbounded_String (Address),
+             Tab     => To_Unbounded_String (Tab),
+             Row     => Who.Row));
       end if;
    end Send_Reminder;
 
@@ -2195,17 +2395,16 @@ procedure Emailer is
         & ASCII.LF;
    end Status_Body;
 
-   procedure Send_Note (Subject, Extra, To_Address : String) is
-   begin
-      Gmail_Smtp.Send
+   function Hold_Note (Subject, Extra, To_Address : String)
+                      return Gmail_Smtp.Ticket is
+     (Gmail_Smtp.Hold
         (Login_Address => Login_Account,
-         From_Address => To_String (Return_Address),
-         App_Password => To_String (App_Password),
-         To_Name      => "",
-         To_Address   => To_Address,
-         Subject      => Subject,
-         Body_Text    => Status_Body & Extra);
-   end Send_Note;
+         From_Address  => To_String (Return_Address),
+         App_Password  => To_String (App_Password),
+         To_Name       => "",
+         To_Address    => To_Address,
+         Subject       => Subject,
+         Body_Text     => Status_Body & Extra));
 
    --  Email the alert address when an exception is about to stop the
    --  program, so a daemon that dies unattended does not go unnoticed. A
@@ -2239,28 +2438,31 @@ procedure Emailer is
          Log ("could not send the crash notice: " & Exception_Message (E));
    end Send_Crash_Notice;
 
-   --  Sent once per run, as soon as the program is up. At boot the network
-   --  is often not ready yet, so this is tried again each cycle until it
-   --  gets through -- otherwise the reboot nobody saw goes unreported.
-   Start_Notice_Owed : Boolean := True;
-
    procedure Send_Start_Notice is
+      Mark : constant String := To_String (Url) & "|start";
    begin
-      if not Start_Notice_Owed
+      if Notes_Sent.Contains (Mark)
         or else not Notify_Start
         or else Start_Notice_Address = Null_Unbounded_String
         or else Dry_Run
       then
          return;
       end if;
-      Send_Note ("emailer started on " & Host_Name,
-                 "It started on " & Host_Name & "." & ASCII.LF
-                 & "This note goes out every time the program starts, which"
-                 & " includes after a reboot or a power cut." & ASCII.LF,
-                 To_Address => To_String (Start_Notice_Address));
-      Start_Notice_Owed := False;
-      Log ("sent the startup note to "
-           & To_String (Start_Notice_Address));
+      Notes.Append
+        ((Mail  => Hold_Note
+                     ("emailer started on " & Host_Name,
+                      "It started on " & Host_Name & "." & ASCII.LF
+                      & "This note goes out every time the program starts,"
+                      & " which includes after a reboot or a power cut."
+                      & ASCII.LF,
+                      To_Address => To_String (Start_Notice_Address)),
+          Said  => To_Unbounded_String
+                     ("sent the startup note to "
+                      & To_String (Start_Notice_Address)),
+          Blame => To_Unbounded_String
+                     ("could not send the startup note yet, will try again: "),
+          Mark  => To_Unbounded_String (Mark),
+          others => Null_Unbounded_String));
    exception
       when E : others =>
          Log ("could not send the startup note yet, will try again: "
@@ -2288,12 +2490,21 @@ procedure Emailer is
       then
          return;
       end if;
-      Send_Note ("emailer is running",
-                 "This note repeats every" & Natural'Image (Heartbeat_Days)
-                 & " days." & ASCII.LF,
-                 To_Address => To_String (Alert_Address));
-      Sent.Add (Key, "alert recipient", "still-running note, by email");
-      Log ("sent the still-running note to " & To_String (Alert_Address));
+      Notes.Append
+        ((Mail  => Hold_Note
+                     ("emailer is running",
+                      "This note repeats every"
+                      & Natural'Image (Heartbeat_Days) & " days." & ASCII.LF,
+                      To_Address => To_String (Alert_Address)),
+          Said  => To_Unbounded_String
+                     ("sent the still-running note to "
+                      & To_String (Alert_Address)),
+          Blame => To_Unbounded_String
+                     ("could not send the still-running note: "),
+          Mark  => Null_Unbounded_String,
+          Key   => To_Unbounded_String (Key),
+          Who   => To_Unbounded_String ("alert recipient"),
+          About => To_Unbounded_String ("still-running note, by email")));
    exception
       when E : others =>
          Log ("could not send the still-running note: "
@@ -2879,7 +3090,8 @@ procedure Emailer is
       Data       : Ada_Lib.Sheet.Grid_Type;
       Mode       : Schedule_Mode;
       People     : Person_Vectors.Vector;
-      Sent_Count : in out Natural;
+      --  Only what went wrong: what went out is counted where the batch is
+      --  sent, which is after this returns.
       Failed     : in out Natural)
    is
       use Ada_Lib.Sheet;
@@ -3065,9 +3277,7 @@ procedure Emailer is
 
             procedure Deliver (Channel : Channel_Kind) is
             begin
-               if Sent.Contains
-                    (Key & (if Channel = By_Text then "|text" else ""))
-               then
+               if Reached (Key, Channel) then
                   if Dry_Run then
                      Log (Tab & ": already sent to " & Address & " about "
                           & Description & " on "
@@ -3078,19 +3288,15 @@ procedure Emailer is
                end if;
                Send_Reminder
                  ((if Mode = Dynamic then Label else Tab), Messages, Who,
-                  Channel, Date, Send_Day, Label, Description, Time_Text);
-               if not Dry_Run then
-                  Record_Sent
-                    (Who, Channel, Key,
-                     Tab & " for " & Description & " on "
-                     & Schedule_Dates.Iso_Image (Date) & Note);
-               end if;
+                  Channel, Date, Send_Day, Label, Description, Time_Text,
+                  Key   => Key,
+                  About => Tab & " for " & Description & " on "
+                           & Schedule_Dates.Iso_Image (Date) & Note);
                if By_Hours then
                   Sent_Hours := True;
                else
                   Sent_Days := True;
                end if;
-               Sent_Count := Sent_Count + 1;
             end Deliver;
          begin
             if By_Hours then
@@ -3120,7 +3326,7 @@ procedure Emailer is
                --  has gone already.
                Fail ("could not text " & Address & " about " & Description
                      & ": " & Exception_Message (E));
-               if Address /= "" and then not Sent.Contains (Key) then
+               if Address /= "" and then not Reached (Key, By_Email) then
                   begin
                      Deliver (By_Email);
                   exception
@@ -3150,8 +3356,9 @@ procedure Emailer is
          end Tell;
 
          --  Whether every reminder this row is owed has reached Who. A real
-         --  run reads the sent log, which Record_Sent has already added to;
-         --  a dry run records nothing, so it goes by what this pass sent.
+         --  run asks Reached, which counts both what the sent log holds and
+         --  what this check has made ready and not yet sent; a dry run
+         --  records nothing, so it goes by what this pass produced.
          function All_Sent (Who : Person) return Boolean is
             Wanted : Boolean := False;
          begin
@@ -3159,23 +3366,17 @@ procedure Emailer is
                if Wants (Who, Channel) then
                   Wanted := True;
                   if not Dry_Run then
-                     declare
-                        Suffix : constant String :=
-                          (if Channel = By_Text then "|text" else "");
-                     begin
-                        if Owes_Days
-                          and then not Sent.Contains
-                                         (Event_Key (Who, "event") & Suffix)
-                        then
-                           return False;
-                        elsif Owes_Hours
-                          and then not Sent.Contains
-                                         (Event_Key (Who, "event-hours")
-                                          & Suffix)
-                        then
-                           return False;
-                        end if;
-                     end;
+                     if Owes_Days
+                       and then not Reached
+                                      (Event_Key (Who, "event"), Channel)
+                     then
+                        return False;
+                     elsif Owes_Hours
+                       and then not Reached
+                                      (Event_Key (Who, "event-hours"), Channel)
+                     then
+                        return False;
+                     end if;
                   end if;
                end if;
             end loop;
@@ -4105,14 +4306,10 @@ procedure Emailer is
                              and then not Ticked (Row)
                            then
                               for Channel in Channel_Kind loop
-                                 declare
-                                    Key : constant String :=
-                                      Base & (if Channel = By_Text
-                                              then "|text" else "");
                                  begin
                                     if not Wants (Who, Channel) then
                                        null;
-                                    elsif Sent.Contains (Key) then
+                                    elsif Reached (Base, Channel) then
                                        if Dry_Run and then Channel = By_Email
                                        then
                                           Log (Tab & ": already asked "
@@ -4123,16 +4320,12 @@ procedure Emailer is
                                     else
                                        Send_Reminder
                                          (Tab, Substitute, Who, Channel,
-                                          Open_Date.Date, Send_Day);
-                                       if not Dry_Run then
-                                          Record_Sent
-                                            (Who, Channel, Base,
-                                             Tab & " for "
-                                             & Schedule_Dates.Iso_Image
-                                                 (Open_Date.Date)
-                                             & ", asking a substitute");
-                                       end if;
-                                       Sent_Count := Sent_Count + 1;
+                                          Open_Date.Date, Send_Day,
+                                          Key   => Base,
+                                          About => Tab & " for "
+                                            & Schedule_Dates.Iso_Image
+                                                (Open_Date.Date)
+                                            & ", asking a substitute");
                                     end if;
                                  exception
                                     when E : Gmail_Smtp.Send_Error
@@ -4373,23 +4566,17 @@ procedure Emailer is
                        & (if Kind = Hours_Ahead then "|hours" else "");
                   About   : constant String :=
                     Tab & " for " & Schedule_Dates.Iso_Image (Who.Date);
-                  Key     : constant String :=
-                    Base & (if Channel = By_Text then "|text" else "");
                begin
                   if not Wants (Who, Channel) then
                      null;
-                  elsif Sent.Contains (Key) then
+                  elsif Reached (Base, Channel) then
                      if Dry_Run and then Channel = By_Email then
                         Log (Tab & ": already sent to " & Address & " for "
                              & Schedule_Dates.Long_Image (Who.Date));
                      end if;
                   else
                      Send_Reminder (Tab, Wording, Who, Channel, Who.Date,
-                                    Send_Day);
-                     if not Dry_Run then
-                        Record_Sent (Who, Channel, Base, About);
-                     end if;
-                     Sent_Count := Sent_Count + 1;
+                                    Send_Day, Key => Base, About => About);
                   end if;
                exception
                   when E : Gmail_Smtp.Send_Error
@@ -4407,7 +4594,7 @@ procedure Emailer is
                      --  email so they still hear about the date.
                      Failed := Failed + 1;
                      if Channel = By_Text
-                       and then not Sent.Contains (Base)
+                       and then not Reached (Base, By_Email)
                      then
                         Log (Tab & ": could not text " & Address & " (row"
                              & Positive'Image (Who.Row)
@@ -4419,11 +4606,8 @@ procedure Emailer is
                                       & Exception_Message (E));
                         begin
                            Send_Reminder (Tab, Wording, Who, By_Email,
-                                          Who.Date, Send_Day);
-                           if not Dry_Run then
-                              Record_Sent (Who, By_Email, Base, About);
-                           end if;
-                           Sent_Count := Sent_Count + 1;
+                                          Who.Date, Send_Day,
+                                          Key => Base, About => About);
                         exception
                            when F : Gmail_Smtp.Send_Error =>
                               Log (Tab & ": the email to " & Address
@@ -4494,12 +4678,10 @@ procedure Emailer is
                then
                   for Channel in Channel_Kind loop
                      declare
-                        Key : constant String :=
-                          Base & (if Channel = By_Text then "|text" else "");
                      begin
                         if not Wants (Who, Channel) then
                            null;
-                        elsif Sent.Contains (Key) then
+                        elsif Reached (Base, Channel) then
                            if Dry_Run and then Channel = By_Email then
                               Log (Tab
                                    & ": already said nobody is scheduled for "
@@ -4512,11 +4694,8 @@ procedure Emailer is
                                    & Schedule_Dates.Long_Image (Next_Date));
                            end if;
                            Send_Reminder (Tab, Messages, Who, Channel,
-                                          Next_Date, Send_Day);
-                           if not Dry_Run then
-                              Record_Sent (Who, Channel, Base, About);
-                           end if;
-                           Sent_Count := Sent_Count + 1;
+                                          Next_Date, Send_Day,
+                                          Key => Base, About => About);
                         end if;
                      exception
                         when E : Gmail_Smtp.Send_Error
@@ -4531,7 +4710,7 @@ procedure Emailer is
                            --  already gone, send this notice by email instead.
                            Failed := Failed + 1;
                            if Channel = By_Text
-                             and then not Sent.Contains (Base)
+                             and then not Reached (Base, By_Email)
                            then
                               Log (Tab & ": could not text " & Address
                                    & ", emailing instead: "
@@ -4541,12 +4720,8 @@ procedure Emailer is
                                             & Exception_Message (E));
                               begin
                                  Send_Reminder (Tab, Messages, Who, By_Email,
-                                                Next_Date, Send_Day);
-                                 if not Dry_Run then
-                                    Record_Sent
-                                   (Who, By_Email, Base, About);
-                                 end if;
-                                 Sent_Count := Sent_Count + 1;
+                                                Next_Date, Send_Day,
+                                                Key => Base, About => About);
                               exception
                                  when F : Gmail_Smtp.Send_Error =>
                                     Log (Tab & ": the email to " & Address
@@ -4646,10 +4821,10 @@ procedure Emailer is
                         Is_Substitute => False);
                      Need_Email : constant Boolean :=
                        To_Address /= Null_Unbounded_String
-                       and then not Sent.Contains (Base);
+                       and then not Reached (Base, By_Email);
                      Need_Text  : constant Boolean :=
                        Alert_Phone /= Null_Unbounded_String
-                       and then not Sent.Contains (Base & "|text");
+                       and then not Reached (Base, By_Text);
                   begin
                      if not Have_Alert then
                         --  No alert recipient: fall back to the first person
@@ -4666,12 +4841,8 @@ procedure Emailer is
                         if Days_Until <= Lead and then Need_Email then
                            begin
                               Send_Reminder (Tab, Unassigned, Who, By_Email,
-                                             Next_Date, Send_Day);
-                              if not Dry_Run then
-                                 Record_Sent
-                                   (Who, By_Email, Base, About);
-                              end if;
-                              Sent_Count := Sent_Count + 1;
+                                             Next_Date, Send_Day,
+                                             Key => Base, About => About);
                            exception
                               when E : Gmail_Smtp.Send_Error =>
                                  Failed := Failed + 1;
@@ -4686,12 +4857,8 @@ procedure Emailer is
                         if Days_Until <= Lead and then Need_Text then
                            begin
                               Send_Reminder (Tab, Unassigned, Who, By_Text,
-                                             Next_Date, Send_Day);
-                              if not Dry_Run then
-                                 Record_Sent
-                                   (Who, By_Text, Base, About);
-                              end if;
-                              Sent_Count := Sent_Count + 1;
+                                             Next_Date, Send_Day,
+                                             Key => Base, About => About);
                            exception
                               when E : Twilio_Sms.Sms_Error
                                      | Twilio_Sms.Sms_Unavailable =>
@@ -4712,8 +4879,12 @@ procedure Emailer is
          end;
       end if;
 
-      Check_Events (Book, Schedule, Data, Dynamic, People,
-                    Sent_Count, Failed);
+      Check_Events (Book, Schedule, Data, Dynamic, People, Failed);
+
+      --  Everything this tab made ready goes out now, over one connection,
+      --  and the sent log is written for what got through. Nothing above
+      --  has sent an email; the tally is only true once this has run.
+      Deliver_Posted (Sent_Count, Failed);
 
       if not Summarized.Contains (Tab)
         or else Sent_Count > 0 or else Failed > 0
@@ -4765,7 +4936,12 @@ procedure Emailer is
         Schedule_Dates.Time_Now;
       People : Person_Vectors.Vector;
       Widest : Natural := 0;
-      Shown  : Text_Sets.Set;   --  keys a dry run has shown this check
+      --  Keys this check has already made a message ready for, shown or
+      --  held. The sent log cannot stand in for it: nothing is written
+      --  there until the batch has gone, so between making a message ready
+      --  and sending it the log says nothing has gone to this key, and the
+      --  email that follows a text with a bad number would be a second one.
+      Shown  : Text_Sets.Set;
       Sent_Count, Failed : Natural := 0;
 
       --  The name of the job in Column, or "" when the column has none.
@@ -4838,19 +5014,15 @@ procedure Emailer is
                        & (if Channel = By_Text then " (text)" else ""));
                end if;
             else
-               Send_Reminder (Tab, Messages, Who, Channel, Date, Send_Day,
-                              Job, Description);
-               if Dry_Run then
-                  Shown.Include (Full_Key);
-               else
-                  Record_Sent
-                    (Who, Channel, Key,
-                     Job
-                     & (if Description = "" then ""
-                        else " (" & Description & ")")
-                     & Note);
-               end if;
-               Sent_Count := Sent_Count + 1;
+               Send_Reminder
+                 (Tab, Messages, Who, Channel, Date, Send_Day, Job,
+                  Description,
+                  Key   => (if Dry_Run then "" else Key),
+                  About => Job
+                           & (if Description = "" then ""
+                              else " (" & Description & ")")
+                           & Note);
+               Shown.Include (Full_Key);
             end if;
          end Send;
       begin
@@ -4871,7 +5043,9 @@ procedure Emailer is
                   --  email has gone already.
                   Fail ("could not text " & Target & ": "
                         & Exception_Message (E));
-                  if not Sent.Sent_Since (Key, Week_Start) then
+                  if not Sent.Sent_Since (Key, Week_Start)
+                    and then not Shown.Contains (Key)
+                  then
                      begin
                         Send (By_Email);
                      exception
@@ -5076,8 +5250,12 @@ procedure Emailer is
          end loop;
       end if;
 
-      Check_Events (Book, Schedule, Data, Static, People,
-                    Sent_Count, Failed);
+      Check_Events (Book, Schedule, Data, Static, People, Failed);
+
+      --  Everything this tab made ready goes out now, over one connection,
+      --  and the sent log is written for what got through. Nothing above
+      --  has sent an email; the tally is only true once this has run.
+      Deliver_Posted (Sent_Count, Failed);
 
       if not Summarized.Contains (Tab)
         or else Sent_Count > 0 or else Failed > 0
@@ -5152,7 +5330,6 @@ procedure Emailer is
       Problems        : Problem_Vectors.Vector;
       Warned          : Text_Sets.Set;
       Summarized      : Text_Sets.Set;
-      Start_Notice_Owed : Boolean;
       Latest_Answers  : Answer_Maps.Map;
       Schedule_Emails : Text_Sets.Set;
       Answers_Ready   : Boolean;
@@ -5210,7 +5387,6 @@ procedure Emailer is
       Target.Problems := Problems;
       Target.Warned := Warned;
       Target.Summarized := Summarized;
-      Target.Start_Notice_Owed := Start_Notice_Owed;
       Target.Latest_Answers := Latest_Answers;
       Target.Schedule_Emails := Schedule_Emails;
       Target.Answers_Ready := Answers_Ready;
@@ -5264,7 +5440,6 @@ procedure Emailer is
       Problems := Source.Problems;
       Warned := Source.Warned;
       Summarized := Source.Summarized;
-      Start_Notice_Owed := Source.Start_Notice_Owed;
       Latest_Answers := Source.Latest_Answers;
       Schedule_Emails := Source.Schedule_Emails;
       Answers_Ready := Source.Answers_Ready;
@@ -5289,7 +5464,7 @@ procedure Emailer is
 
       Watched : Unbounded_String;
    begin
-      if not System_Notice_Owed
+      if Notes_Sent.Contains ("system|start")
         or else System_Address = Null_Unbounded_String
         or else Sender = ""
         or else App_Password = Null_Unbounded_String
@@ -5303,36 +5478,42 @@ procedure Emailer is
                  & " (" & Each.Mode'Image & ")" & ASCII.LF);
       end loop;
 
-      Gmail_Smtp.Send
-        (Login_Address => Sender,
-         From_Address => Sender,
-         App_Password => To_String (App_Password),
-         To_Name      => "",
-         To_Address   => To_String (System_Address),
-         Subject      => "emailer running on " & Host_Name & ":"
-                         & Natural'Image (Natural (Schedules.Length))
-                         & " schedules",
-         Body_Text    =>
-           "The schedule emailer started on " & Host_Name & "." & ASCII.LF
-           & ASCII.LF
-           & "This note is about the program, not about any one schedule."
-           & " Failures are reported to this address too: sends that fail,"
-           & " tabs that cannot be read, and the notice that the program"
-           & " has stopped. Each schedule tells its own supervisor"
-           & " separately." & ASCII.LF & ASCII.LF
-           & "Started: "
-           & Ada.Calendar.Formatting.Image
-               (Started,
-                Time_Zone => Ada.Calendar.Time_Zones.UTC_Time_Offset)
-           & ASCII.LF
-           & "Checking every " & Interval_Text
-           & ASCII.LF & ASCII.LF
-           & "Schedules watched:" & ASCII.LF & To_String (Watched)
-           & ASCII.LF
-           & "This note goes out every time the program starts, which"
-           & " includes after a reboot or a power cut." & ASCII.LF);
-      System_Notice_Owed := False;
-      Log ("sent the startup note to " & To_String (System_Address));
+      Notes.Append
+        ((Mail  => Gmail_Smtp.Hold
+            (Login_Address => Sender,
+             From_Address => Sender,
+             App_Password => To_String (App_Password),
+             To_Name      => "",
+             To_Address   => To_String (System_Address),
+             Subject      => "emailer running on " & Host_Name & ":"
+                             & Natural'Image (Natural (Schedules.Length))
+                             & " schedules",
+             Body_Text    =>
+               "The schedule emailer started on " & Host_Name & "." & ASCII.LF
+               & ASCII.LF
+               & "This note is about the program, not about any one schedule."
+               & " Failures are reported to this address too: sends that fail,"
+               & " tabs that cannot be read, and the notice that the program"
+               & " has stopped. Each schedule tells its own supervisor"
+               & " separately." & ASCII.LF & ASCII.LF
+               & "Started: "
+               & Ada.Calendar.Formatting.Image
+                   (Started,
+                    Time_Zone => Ada.Calendar.Time_Zones.UTC_Time_Offset)
+               & ASCII.LF
+               & "Checking every " & Interval_Text
+               & ASCII.LF & ASCII.LF
+               & "Schedules watched:" & ASCII.LF & To_String (Watched)
+               & ASCII.LF
+               & "This note goes out every time the program starts, which"
+               & " includes after a reboot or a power cut." & ASCII.LF),
+          Said  => To_Unbounded_String
+                     ("sent the startup note to "
+                      & To_String (System_Address)),
+          Blame => To_Unbounded_String
+                     ("could not send the startup note yet, will try again: "),
+          Mark  => To_Unbounded_String ("system|start"),
+          others => Null_Unbounded_String));
    exception
       when E : others =>
          Log ("could not send the startup note yet, will try again: "
@@ -5387,28 +5568,37 @@ procedure Emailer is
             Append (Watched, "  " & To_String (Each.Name)
                     & " (" & Each.Mode'Image & ")" & ASCII.LF);
          end loop;
-         Gmail_Smtp.Send
-           (Login_Address => Sender,
-            From_Address => Sender,
-            App_Password => To_String (App_Password),
-            To_Name      => "",
-            To_Address   => To_String (System_Address),
-            Subject      => "emailer is running on " & Host_Name,
-            Body_Text    =>
-              "The schedule emailer is still running on " & Host_Name & "."
-              & ASCII.LF & ASCII.LF
-              & "Started: "
-              & Ada.Calendar.Formatting.Image
-                  (Started,
-                   Time_Zone => Ada.Calendar.Time_Zones.UTC_Time_Offset)
-              & ASCII.LF
-              & "Schedules watched:" & ASCII.LF & To_String (Watched)
-              & ASCII.LF
-              & "This note repeats every" & Natural'Image (Days)
-              & " days. Silence means something is wrong, not that nothing"
-              & " failed." & ASCII.LF);
-         Sent.Add (Key, "system", "still-running note, by email");
-         Log ("sent the still-running note to " & To_String (System_Address));
+         Notes.Append
+           ((Mail  => Gmail_Smtp.Hold
+               (Login_Address => Sender,
+                From_Address => Sender,
+                App_Password => To_String (App_Password),
+                To_Name      => "",
+                To_Address   => To_String (System_Address),
+                Subject      => "emailer is running on " & Host_Name,
+                Body_Text    =>
+                  "The schedule emailer is still running on " & Host_Name & "."
+                  & ASCII.LF & ASCII.LF
+                  & "Started: "
+                  & Ada.Calendar.Formatting.Image
+                      (Started,
+                       Time_Zone => Ada.Calendar.Time_Zones.UTC_Time_Offset)
+                  & ASCII.LF
+                  & "Schedules watched:" & ASCII.LF & To_String (Watched)
+                  & ASCII.LF
+                  & "This note repeats every" & Natural'Image (Days)
+                  & " days. Silence means something is wrong, not that nothing"
+                  & " failed." & ASCII.LF),
+             Said  => To_Unbounded_String
+                        ("sent the still-running note to "
+                         & To_String (System_Address)),
+             Blame => To_Unbounded_String
+                        ("could not send the still-running note: "),
+             Mark  => Null_Unbounded_String,
+             Key   => To_Unbounded_String (Key),
+             Who   => To_Unbounded_String ("system"),
+             About => To_Unbounded_String
+                        ("still-running note, by email")));
       end;
    exception
       when E : others =>
@@ -5562,6 +5752,10 @@ procedure Emailer is
             end;
          exception
             when E : others =>
+               --  Whatever this tab had made ready before it went wrong
+               --  still goes out: it is mail somebody is owed, and the
+               --  error above it says nothing about those messages.
+               Deliver_Stragglers;
                Sent.Write_Held;
                Log ((if Wanted = "" then "" else Wanted & ": ")
                     & Exception_Message (E));
@@ -5572,6 +5766,10 @@ procedure Emailer is
                end if;
          end;
       end loop;
+
+      --  Nothing should be held by now, each tab having sent its own; this
+      --  is in case some path out of a check leaves a message behind.
+      Deliver_Stragglers;
 
       --  Once an hour, note that the schedule is still being checked, so a
       --  glance at the log shows it is alive between the daily notes.
@@ -5731,6 +5929,8 @@ begin
       if not Roll_Only then
          Send_System_Start_Notice;
          Send_System_Heartbeat;
+         --  The notes just made ready, and anything a check left behind.
+         Deliver_Stragglers;
       end if;
       exit Cycles when Once;
       delay Interval;

@@ -70,6 +70,15 @@ package body External_Tools is
          raise Tool_Error with "curl returned an unreadable HTTP status";
    end Curl_Http;
 
+   function Curl_Several (Config : String) return String is
+      Status : Integer;
+   begin
+      --  The status is curl's verdict on the last transfer that went wrong,
+      --  which says nothing about which ones did; the caller reads that out
+      --  of the output, transfer by transfer.
+      return Run_Curl (Config & "verbose" & LF, Status);
+   end Curl_Several;
+
    function Server_Trouble (Curl_Output : String) return String is
       Result : Unbounded_String;
       First  : Positive := Curl_Output'First;

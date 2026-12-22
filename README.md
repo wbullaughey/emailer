@@ -41,6 +41,11 @@ export GMAIL_APP_PASSWORD='abcd efgh ijkl mnop'
   itself, which needs the date cell to carry a time. After that date passes,
   the person's following date becomes the next one.
 - Sent reminders are recorded in the sent log, so restarts don't resend them.
+  A line goes in only once the mail has actually gone: all of a check's email
+  is held and sent together over one connection, and the log is written for
+  what got through. Dying in between loses mail that the next check sends
+  again, which is the safe way round -- a line written early would stop the
+  next check from sending a message this one never managed to.
   Only the daemon writes it in `~/.emailer`; see "Where the files go". Each line has the date and time it was sent, the person's name,
   a description, and the record the program itself reads. A message sent by
   both email and text has one line, ending `email+text` and the phone number. A
@@ -630,7 +635,7 @@ gitignored, so build with `./build.sh` rather than `alr build` alone.
 |---|---|
 | `ada_lib/` | submodule; its `Ada_Lib.Sheet` package does all reading and writing of Google Sheets, and `Ada_Lib.Template.Compile` expands the message templates. `ada_lib_sheet.gpr` compiles just the units it needs |
 | `sheet_columns` | columns given as letters or numbers in the Options tabs |
-| `gmail_smtp` | sends mail through smtp.gmail.com |
+| `gmail_smtp` | sends mail through smtp.gmail.com. All of a check's mail goes out together: `Hold` puts a message by, `Send_Held` gives curl the lot as a transfer each, and curl logs in once and sends the rest over the same connection. Every message asked for on its own costs a login, and Gmail answers a burst of logins by refusing one -- in words that read exactly like a wrong password. `Send` still sends a single message on a connection of its own, for the notice sent as the program dies, which cannot wait for a batch |
 | `json_lite`, `base64_codec`, `external_tools` | JSON, base64, running curl. A failed transfer is reported with what the far end said, not only with curl's verdict: a refused login and a wrong password are one exit code to curl, and only the server tells them apart. curl is run verbose to get it, so `Server_Trouble` keeps the replies the server sent that carry a 4xx or 5xx code and drops everything curl sent -- those lines carry the login and the password, on a line with nothing to recognise them by, and this text goes into the log and into the failure email |
 | `schedule_dates`, `sent_log`, `reminder_text` | emailer's date parsing, sent record, and templates |
 | `reminder_due` | when a reminder is due: the arithmetic behind `DAYS_BEFORE`, `HOURS_BEFORE` and `UNASSIGNED_EARLY_DAYS`, with every input a parameter and no state. Kept apart so it can be tried at any date and time, for any value of the three, without a sheet or a clock; `test_emailer` does that. It knows nothing of dry runs -- whether a run is previewing a message rather than asking what is due is settled by `Previewing` in `emailer.adb`, at the one place that works out which day it is judging from |
