@@ -110,13 +110,23 @@ package body Gmail_Smtp is
          & "Subject: " & Header_Text (Subject) & CRLF
          & "Date: " & Date_Header & CRLF
          & "MIME-Version: 1.0" & CRLF
-         & "Content-Type: text/plain; charset=UTF-8" & CRLF
+         & "Content-Type: text/html; charset=UTF-8" & CRLF
          & "Content-Transfer-Encoding: 8bit" & CRLF
          & CRLF);
    begin
+      --  The body is HTML, so a phrase can carry a link that hides its URL:
+      --  <a href="...">the schedule</a>. HTML pays no attention to where
+      --  the lines end, so each newline is sent as a <br> to keep a
+      --  template looking the way it reads, and the newline is kept as well
+      --  so no line of the message grows without limit.
+      --
+      --  Nothing here is escaped, because a template that may hold markup
+      --  cannot also be quoted. A template author writes &amp; &lt; &gt;
+      --  where those characters are meant literally, and that holds for
+      --  anything a template puts in from the sheet.
       for I in Body_Text'Range loop
          if Body_Text (I) = LF then
-            Append (Result, CRLF);
+            Append (Result, "<br>" & CRLF);
          elsif Body_Text (I) /= ASCII.CR then
             Append (Result, Body_Text (I));
          end if;

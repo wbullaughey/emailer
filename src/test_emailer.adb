@@ -238,9 +238,22 @@ begin
                                 & ASCII.CR & ASCII.LF), "compose Reply-To");
       Check (Contains (Message, "Subject: Reminder Bcc: x@y.z" & ASCII.CR),
              "compose strips header injection");
+      --  The body is HTML: a newline is a <br>, since HTML would otherwise
+      --  run the lines together, and the newline itself is kept so that no
+      --  line of the message grows without limit.
       Check (Contains (Message, ASCII.CR & ASCII.LF & ASCII.CR & ASCII.LF
-                                & "Line 1" & ASCII.CR & ASCII.LF & "Line 2"
-                                & ASCII.CR & ASCII.LF), "compose body");
+                                & "Line 1<br>" & ASCII.CR & ASCII.LF
+                                & "Line 2" & ASCII.CR & ASCII.LF),
+             "compose body");
+      Check (Contains (Message, "Content-Type: text/html; charset=UTF-8"),
+             "compose sends HTML");
+      --  A link is a phrase, not a bare URL, which is the point of HTML.
+      Check (Contains (Gmail_Smtp.Compose
+                         ("", "me@gmail.com", "me@gmail.com", "", "a@b.org",
+                          "Hi",
+                          "See <a href=""http://x.org/s"">the roster</a>"),
+                       "<a href=""http://x.org/s"">the roster</a>"),
+             "compose keeps a link intact");
       Check (Contains (Gmail_Smtp.Compose ("", "me@gmail.com", "me@gmail.com",
                                            "Jos"
                                            & Character'Val (16#C3#)
