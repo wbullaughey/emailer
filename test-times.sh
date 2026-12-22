@@ -114,8 +114,12 @@ run_case() {
 
    # What went out, or would have. The whole of a run says a good deal that
    # is the same every time -- which sheet, which folder, the startup note --
-   # so a case shows the lines that answer what it asked.
-   said=$(print -r -- "$output" | grep -E "would send|would text|would ask|already asked|nobody is scheduled|is covering|covered |would clear|would show|could not|checked [0-9]+ (people|person)")
+   # so a case shows the lines that answer what it asked. The subject comes
+   # with them because it is the only thing that says which date or job a
+   # message is about: a Static schedule watches several jobs at once, each
+   # on its own day of the week, and without the subject their messages are
+   # one indistinguishable heap.
+   said=$(print -r -- "$output" | grep -E "would send|would text|would ask|already asked|nobody is scheduled|is covering|covered |would clear|would show|could not|Subject:|checked [0-9]+ (people|person)")
    if [ -z "$said" ]; then
       print -r -- "   (nothing at all)"
    else
