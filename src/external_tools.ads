@@ -25,8 +25,20 @@ package External_Tools is
    function Curl_Http (Config : String) return Http_Response;
 
    --  Run curl with Config for a non-HTTP transfer such as SMTP. Raises
-   --  Tool_Error with curl's message when it fails.
+   --  Tool_Error when it fails, saying what the far end said as well as
+   --  what curl made of it: a refused login and a wrong password are one
+   --  exit code to curl, and only the server distinguishes them.
    procedure Curl_Transfer (Config : String);
+
+   --  What went wrong, read out of curl's verbose output: the replies the
+   --  far end sent that carry a 4xx or 5xx code, and curl's own verdict.
+   --
+   --  Nothing curl sent is ever kept. Those lines begin with "> " and
+   --  include the AUTH exchange, which carries the login and the password,
+   --  base64 or not; what this returns goes into a log file and into the
+   --  email about the failure. Exposed for the tests, which hold it to
+   --  that.
+   function Server_Trouble (Curl_Output : String) return String;
 
    --  Percent-encode everything except RFC 3986 unreserved characters.
    function Percent_Encode (Value : String) return String;

@@ -703,6 +703,111 @@ begin
       end loop;
    end;
 
+   --  What a failed transfer is allowed to say. curl is run verbose so that
+   --  a refusal can be quoted, and its verbose output carries the login and
+   --  the password on the lines curl sent; what comes out of here goes into
+   --  a log file and into the email about the failure, so the first case is
+   --  the one that matters.
+   declare
+      --  A login Gmail refused, as curl -v prints it. The AUTH line is the
+      --  real shape: user and password, base64, on a line of its own.
+      Denied : constant String :=
+        "* Connected to smtp.gmail.com port 465" & ASCII.LF
+        & "< 220 smtp.gmail.com ESMTP x12-20020a05 - gsmtp" & ASCII.LF
+        & "> EHLO ucwc-pa.org" & ASCII.LF
+        & "< 250-smtp.gmail.com at your service" & ASCII.LF
+        & "< 250 SMTPUTF8" & ASCII.LF
+        & "> AUTH PLAIN" & ASCII.LF
+        --  The credentials arrive on a line of their own, with nothing on it
+        --  to recognise them by: curl splits the AUTH exchange at the 334,
+        --  so a filter that looked for the word AUTH would pass this
+        --  straight through. The base64 is user, user and password.
+        & "< 334 " & ASCII.LF
+        & "> AHdheW5lLWJ1QHVjd2MtcGEub3JnAG5vdC10aGUtcmVhbC1wYXNzd29yZA=="
+        & ASCII.LF
+        & "< 535-5.7.8 Username and Password not accepted. For more" & ASCII.LF
+        & "< 535 5.7.8  https://support.google.com/mail/?p=BadCredentials"
+        & ASCII.LF
+        & "* Closing connection" & ASCII.LF
+        & "curl: (67) Login denied" & ASCII.LF;
+      Said   : constant String := External_Tools.Server_Trouble (Denied);
+   begin
+      --  Nothing curl sent, whatever it was.
+      Check (not Contains (Said, "AUTH"), "no AUTH line in what is reported");
+      Check (not Contains (Said, "AHdheW5l"),
+             "no base64 credentials in what is reported");
+      Check (not Contains (Said, "> "), "nothing curl sent is reported");
+      Check (not Contains (Said, "EHLO"), "no greeting in what is reported");
+      Check (not Contains (Said, "AHdheW5l"),
+             "no bare credentials line, which carries no AUTH to spot it by");
+      Check (not Contains (Said, "334"),
+             "the challenge the credentials answer is not reported");
+
+      --  The arrow is what keeps the credentials out, and it has to be: a
+      --  line is dropped because curl sent it, not because of what it looks
+      --  like. Base64 can begin with any character of its alphabet, digits
+      --  among them, so a credentials line can start with the same 4 or 5
+      --  that marks a refusal.
+      Check (not Contains
+                   (External_Tools.Server_Trouble
+                      ("> 5HdheW5lLWJ1QHVjd2MtcGEub3JnAHNlY3JldA==" & ASCII.LF
+                       & "< 535 5.7.8 Username and Password not accepted"),
+                    "5HdheW5l"),
+             "credentials beginning with a digit are still not reported");
+      Check (not Contains
+                   (External_Tools.Server_Trouble
+                      ("> 4096bytesofsecret=" & ASCII.LF & "curl: (67) oh"),
+                    "4096bytesofsecret"),
+             "nor credentials beginning with a four");
+
+      --  What the server said about the refusal, and curl's verdict.
+      Check (Contains (Said, "535-5.7.8 Username and Password not accepted"),
+             "the refusal itself is reported");
+      Check (Contains (Said, "curl: (67) Login denied"),
+             "curl's verdict is reported");
+
+      --  Not the chatter: a 220 greeting and a 250 are not what went wrong.
+      Check (not Contains (Said, "220"), "the greeting is not reported");
+      Check (not Contains (Said, "at your service"),
+             "the capability list is not reported");
+   end;
+
+   declare
+      --  The temporary refusal, which is the one that looks like a wrong
+      --  password and is not. Same exit code from curl, different reply.
+      Too_Many : constant String :=
+        "< 220 smtp.gmail.com ESMTP - gsmtp" & ASCII.LF
+        & "> AUTH PLAIN" & ASCII.LF
+        & "< 334 " & ASCII.LF
+        & "> AHNlY3JldA==" & ASCII.LF
+        & "< 454 4.7.0 Too many login attempts, please try again later."
+        & ASCII.LF
+        & "curl: (67) Login denied" & ASCII.LF;
+      Said     : constant String := External_Tools.Server_Trouble (Too_Many);
+   begin
+      Check (Contains (Said, "454 4.7.0 Too many login attempts"),
+             "a temporary refusal is reported as itself");
+      Check (not Contains (Said, "AHNlY3JldA"),
+             "no base64 credentials in a temporary refusal either");
+   end;
+
+   --  A failure with nothing from the far end at all, such as a connection
+   --  that never opened: curl's verdict alone, and no empty colon.
+   Check_Equal (External_Tools.Server_Trouble
+                  ("* Could not resolve host" & ASCII.LF
+                   & "curl: (6) Could not resolve host: smtp.gmail.com"),
+                "curl: (6) Could not resolve host: smtp.gmail.com",
+                "a failure with no reply from the far end");
+   Check_Equal (External_Tools.Server_Trouble (""), "",
+                "nothing at all to report");
+
+   --  Several replies are kept in the order they came, so a multi-line
+   --  refusal reads as one.
+   Check_Equal (External_Tools.Server_Trouble
+                  ("< 550-first line" & ASCII.LF & "< 550 second line"),
+                "550-first line; 550 second line",
+                "a refusal of several lines");
+
    --  build.sh writes the build time as "YYYY-MM-DD HH:MM zone".
    Check (Ada.Strings.Fixed.Index (Build_Info.Built_At, "-") = 5
           and then Ada.Strings.Fixed.Index (Build_Info.Built_At, ":") > 0,

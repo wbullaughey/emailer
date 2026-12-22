@@ -70,13 +70,65 @@ package body External_Tools is
          raise Tool_Error with "curl returned an unreadable HTTP status";
    end Curl_Http;
 
+   function Server_Trouble (Curl_Output : String) return String is
+      Result : Unbounded_String;
+      First  : Positive := Curl_Output'First;
+
+      procedure Keep (Line : String) is
+      begin
+         if Result /= Null_Unbounded_String then
+            Append (Result, "; ");
+         end if;
+         Append (Result, Line);
+      end Keep;
+
+      --  One past the end closes the last line, so a line that the output
+      --  does not end with a newline is read like any other.
+   begin
+      for I in Curl_Output'First .. Curl_Output'Last + 1 loop
+         if I > Curl_Output'Last or else Curl_Output (I) = LF then
+            declare
+               Line : constant String :=
+                 Ada.Strings.Fixed.Trim (Curl_Output (First .. I - 1),
+                                         Ada.Strings.Both);
+            begin
+               if Line'Length >= 5
+                 and then Line (Line'First .. Line'First + 1) = "< "
+                 and then Line (Line'First + 2) in '4' .. '5'
+               then
+                  --  A reply the far end sent, and a refusal: "< 535-5.7.8
+                  --  Username and Password not accepted", or the 454 that
+                  --  means no more logins for the moment. The arrow goes.
+                  Keep (Line (Line'First + 2 .. Line'Last));
+               elsif Line'Length >= 5
+                 and then Line (Line'First .. Line'First + 4) = "curl:"
+               then
+                  Keep (Line);
+               end if;
+            end;
+            First := I + 1;
+         end if;
+      end loop;
+      return To_String (Result);
+   end Server_Trouble;
+
    procedure Curl_Transfer (Config : String) is
       Status : Integer;
-      Output : constant String := Run_Curl (Config, Status);
+      --  Verbose, so that a failure can say what the far end said. It goes
+      --  to standard error, which Spawn hands back with the rest; there is
+      --  no standard output to muddle, an SMTP upload producing none. Only
+      --  Curl_Transfer asks for it: Curl_Http reads the body it gets back,
+      --  and a protocol trace mixed into that would be read as the body.
+      Output : constant String := Run_Curl (Config & "verbose" & LF, Status);
    begin
       if Status /= 0 then
-         raise Tool_Error with
-           "curl failed (exit" & Integer'Image (Status) & "): " & Output;
+         declare
+            Said : constant String := Server_Trouble (Output);
+         begin
+            raise Tool_Error with
+              "curl failed (exit" & Integer'Image (Status) & ")"
+              & (if Said = "" then "" else ": " & Said);
+         end;
       end if;
    end Curl_Transfer;
 

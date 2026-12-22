@@ -631,7 +631,7 @@ gitignored, so build with `./build.sh` rather than `alr build` alone.
 | `ada_lib/` | submodule; its `Ada_Lib.Sheet` package does all reading and writing of Google Sheets, and `Ada_Lib.Template.Compile` expands the message templates. `ada_lib_sheet.gpr` compiles just the units it needs |
 | `sheet_columns` | columns given as letters or numbers in the Options tabs |
 | `gmail_smtp` | sends mail through smtp.gmail.com |
-| `json_lite`, `base64_codec`, `external_tools` | JSON, base64, running curl |
+| `json_lite`, `base64_codec`, `external_tools` | JSON, base64, running curl. A failed transfer is reported with what the far end said, not only with curl's verdict: a refused login and a wrong password are one exit code to curl, and only the server tells them apart. curl is run verbose to get it, so `Server_Trouble` keeps the replies the server sent that carry a 4xx or 5xx code and drops everything curl sent -- those lines carry the login and the password, on a line with nothing to recognise them by, and this text goes into the log and into the failure email |
 | `schedule_dates`, `sent_log`, `reminder_text` | emailer's date parsing, sent record, and templates |
 | `reminder_due` | when a reminder is due: the arithmetic behind `DAYS_BEFORE`, `HOURS_BEFORE` and `UNASSIGNED_EARLY_DAYS`, with every input a parameter and no state. Kept apart so it can be tried at any date and time, for any value of the three, without a sheet or a clock; `test_emailer` does that. It knows nothing of dry runs -- whether a run is previewing a message rather than asking what is due is settled by `Previewing` in `emailer.adb`, at the one place that works out which day it is judging from |
 | `emailer.adb` | the program |
