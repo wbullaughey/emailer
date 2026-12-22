@@ -19,9 +19,10 @@
 # The arguments are sorted by their first character, in whatever order they
 # come, as in test.sh: each one starting with a hyphen is an option for
 # bin/emailer, and the one that does not names the sheet -- all, the whole
-# test Scheduler, static, the Static test one, or production, the real
-# congregation. It is all by default, so nothing reaches the congregation
-# unless this script is told to.
+# test Scheduler, static, the Static test one, cards, the Scheduler of the
+# scheduler cards, or production, the real congregation. Each is spelled out
+# in full. It is all by default, so nothing reaches the congregation unless
+# this script is told to.
 #
 # This sends for real. Add --dry-run to see who would be told instead, which
 # is also the safe way to try the production sheet.
@@ -40,15 +41,23 @@ for argument in "$@"; do
 done
 
 # production names the real Scheduler; anything else is a set of test
-# schedules, which emailer-env.sh matches on its first letter.
+# schedules, which emailer-env.sh checks. Both want the whole word: a
+# shortened or misspelt name is refused rather than guessed at, because this
+# is the one script that can reach the congregation, and prod or prduction
+# taken as production would tell all of them something nobody meant to send.
+# emailer-env.sh says which test sets it knows; production is this script's
+# own, so it is named here when a word is turned down.
 case "$SHEET" in
-   p*)
+   production)
       source ./emailer-env.sh all || exit 1
       URL=$PRODUCTION_SHEET
       WHICH="the production Scheduler"
       ;;
    *)
-      source ./emailer-env.sh "$SHEET" || exit 1
+      if ! source ./emailer-env.sh "$SHEET"; then
+         echo "tell.sh: or production, for the real congregation" >&2
+         exit 1
+      fi
       URL=$TEST_SHEET
       WHICH="the test Scheduler"
       ;;

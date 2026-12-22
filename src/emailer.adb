@@ -5446,6 +5446,36 @@ procedure Emailer is
       Tabs_Read := Source.Tabs_Read;
    end Load;
 
+   --  Where a note about the program itself is sent from. It belongs to no
+   --  single schedule, so it is sent from the Scheduler's FROM when it has
+   --  one, and otherwise from the first schedule's return address.
+   function System_Sender return String is
+     (if From_Option /= Null_Unbounded_String then To_String (From_Option)
+      elsif not Schedules.Is_Empty
+      then To_String (Schedules.First_Element.Return_Address)
+      else "");
+
+   --  The Gmail account such a note signs in to, which is not the address it
+   --  is sent from. GMAIL_APP_PASSWORD belongs to an ALERT_EMAIL account, as
+   --  Login_Account says, so the first schedule's is the one to sign in as
+   --  for a note that belongs to no schedule; SYSTEM_EMAIL, where the note
+   --  is going, stands in when no schedule names an alert address.
+   --
+   --  These notes used to sign in as System_Sender. A RETURN_ADDRESS may be
+   --  an address on another account, set up as a verified Gmail "send as"
+   --  alias, with no app password and indeed no account of its own -- which
+   --  is the whole reason Login_Account exists -- so Gmail answered every
+   --  one of them with 535, and the program could never report that it had
+   --  started or that it was still running.
+   function System_Login return String is
+     (if not Schedules.Is_Empty
+        and then Schedules.First_Element.Alert_Address
+                 /= Null_Unbounded_String
+      then To_String (Schedules.First_Element.Alert_Address)
+      elsif System_Address /= Null_Unbounded_String
+      then To_String (System_Address)
+      else System_Sender);
+
    --  Sent once per run, to SYSTEM_EMAIL. That the program started is a fact
    --  about the program and not about any one schedule, so it goes to one
    --  address and names the host and every schedule, in place of the note
@@ -5453,20 +5483,11 @@ procedure Emailer is
    --  each cycle until it gets through, because at boot the network is often
    --  not up yet, and a reboot nobody saw must not go unreported.
    procedure Send_System_Start_Notice is
-      --  This note belongs to no single schedule, so it is sent from the
-      --  Scheduler's FROM when it has one, and otherwise from the first
-      --  schedule's return address.
-      Sender : constant String :=
-        (if From_Option /= Null_Unbounded_String then To_String (From_Option)
-         elsif not Schedules.Is_Empty
-         then To_String (Schedules.First_Element.Return_Address)
-         else "");
-
       Watched : Unbounded_String;
    begin
       if Notes_Sent.Contains ("system|start")
         or else System_Address = Null_Unbounded_String
-        or else Sender = ""
+        or else System_Sender = ""
         or else App_Password = Null_Unbounded_String
         or else Dry_Run
       then
@@ -5480,8 +5501,8 @@ procedure Emailer is
 
       Notes.Append
         ((Mail  => Gmail_Smtp.Hold
-            (Login_Address => Sender,
-             From_Address => Sender,
+            (Login_Address => System_Login,
+             From_Address => System_Sender,
              App_Password => To_String (App_Password),
              To_Name      => "",
              To_Address   => To_String (System_Address),
@@ -5508,16 +5529,17 @@ procedure Emailer is
                & "This note goes out every time the program starts, which"
                & " includes after a reboot or a power cut." & ASCII.LF),
           Said  => To_Unbounded_String
-                     ("sent the startup note to "
+                     ("sent the startup note about the program to "
                       & To_String (System_Address)),
           Blame => To_Unbounded_String
-                     ("could not send the startup note yet, will try again: "),
+                     ("could not send the startup note about the program yet,"
+                      & " will try again: "),
           Mark  => To_Unbounded_String ("system|start"),
           others => Null_Unbounded_String));
    exception
       when E : others =>
-         Log ("could not send the startup note yet, will try again: "
-              & Exception_Message (E));
+         Log ("could not send the startup note about the program yet, will"
+              & " try again: " & Exception_Message (E));
    end Send_System_Start_Notice;
 
    --  Every so often, a note to SYSTEM_EMAIL saying the program is alive, so
@@ -5528,12 +5550,6 @@ procedure Emailer is
    --  goes in the sent log, so restarts do not multiply the notes.
    procedure Send_System_Heartbeat is
       Days : Natural := 0;
-
-      Sender : constant String :=
-        (if From_Option /= Null_Unbounded_String then To_String (From_Option)
-         elsif not Schedules.Is_Empty
-         then To_String (Schedules.First_Element.Return_Address)
-         else "");
 
       Watched : Unbounded_String;
    begin
@@ -5547,7 +5563,7 @@ procedure Emailer is
 
       if Days = 0
         or else System_Address = Null_Unbounded_String
-        or else Sender = ""
+        or else System_Sender = ""
         or else App_Password = Null_Unbounded_String
         or else Dry_Run
       then
@@ -5570,8 +5586,8 @@ procedure Emailer is
          end loop;
          Notes.Append
            ((Mail  => Gmail_Smtp.Hold
-               (Login_Address => Sender,
-                From_Address => Sender,
+               (Login_Address => System_Login,
+                From_Address => System_Sender,
                 App_Password => To_String (App_Password),
                 To_Name      => "",
                 To_Address   => To_String (System_Address),

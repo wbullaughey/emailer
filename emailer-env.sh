@@ -16,24 +16,21 @@ PRODUCTION_SHEET="https://docs.google.com/spreadsheets/d/1qAvS_qakfQ08PdJmaPS_ox
 #
 #    all     the test Scheduler, which lists Test1, Test2 and Test3
 #    static  the Static test Scheduler, test_schedular_static
-#    cards   the Scheduler of the scheduler cards# A set is named by its first letter, so static, stat and a misspelt statc
-# all choose the Static sheet; a name that is not the whole word is echoed
-# back, so a run always says which sheet a shortened or mistyped name chose.
-# A name beginning with any other letter is refused, rather than quietly
-# running a sheet nobody asked for: this returns non-zero and leaves
-# TEST_SHEET empty, so the caller stops.
+#    cards   the Scheduler of the scheduler cards
+#
+# The whole word is wanted. A shortened or misspelt name is refused rather
+# than guessed at, because guessing wrong drives a sheet nobody asked for
+# and sends real mail to the people on it. Refusing returns non-zero and
+# leaves TEST_SHEET empty, so the caller stops.
 SET="${1:-all}"
 case "$SET" in
-   a*)
-      [ "$SET" = "all" ] || echo "emailer-env.sh: \"$SET\" taken as all" >&2
+   all)
       TEST_SHEET="https://docs.google.com/spreadsheets/d/1FM9FRnfuiJrEKq30GnlhAC_SNvsqRofR94QwXNUsI6Y/edit?gid=1971351835#gid=1971351835"
       ;;
-   s*)
-      [ "$SET" = "static" ] || echo "emailer-env.sh: \"$SET\" taken as static" >&2
+   static)
       TEST_SHEET="https://docs.google.com/spreadsheets/d/1LjYgHvyLM6cBY7i6lp_PSg_MmxO2tLKc7FnSLhBxv5g/edit?gid=2057161984#gid=2057161984"
       ;;
-   c*)
-      [ "$SET" = "cards" ] || echo "emailer-env.sh: \"$SET\" taken as cards" >&2
+   cards)
       TEST_SHEET="https://docs.google.com/spreadsheets/d/11wbFmXeR_YHKHKNd0W2dVIq1-P5jIvxMriCx-S-E4NE/edit?gid=1971351835#gid=1971351835"
       ;;
    *)
