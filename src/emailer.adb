@@ -653,12 +653,12 @@ procedure Emailer is
      (if Alert_Address /= Null_Unbounded_String then Alert_Address
       else System_Address);
 
-   --  The Gmail account a per-schedule send signs in to. GMAIL_APP_PASSWORD
-   --  belongs to the ALERT_EMAIL account, so signing in there, rather than as
-   --  the return address, lets a schedule send from a RETURN_ADDRESS on another
-   --  account set up as a verified Gmail "send as" alias, without that
-   --  account's own app password. A schedule with no ALERT_EMAIL falls back to
-   --  the return address, as before.
+   --  The Gmail account a per-schedule send signs in to, and the From the
+   --  recipient sees. GMAIL_APP_PASSWORD belongs to the ALERT_EMAIL account,
+   --  so that is the account to sign in as; RETURN_ADDRESS is a mailbox
+   --  belonging to whoever looks after the schedule, which may be another
+   --  person altogether, and goes in the Reply-To. A schedule with no
+   --  ALERT_EMAIL falls back to the return address, as before.
    function Login_Account return String is
      (if Alert_Address /= Null_Unbounded_String then To_String (Alert_Address)
       else To_String (Return_Address));
@@ -2157,7 +2157,8 @@ procedure Emailer is
            ((Kind    => Held_Email,
              Mail    => Gmail_Smtp.Hold
                           (Login_Address => Login_Account,
-                           From_Address  => To_String (Return_Address),
+                           From_Name     => To_String (Manager_Name),
+                           Reply_To      => To_String (Return_Address),
                            App_Password  => To_String (App_Password),
                            To_Name       => Name,
                            To_Address    => Address,
@@ -2263,7 +2264,8 @@ procedure Emailer is
             end if;
             Gmail_Smtp.Send
               (Login_Address => Login_Account,
-               From_Address => To_String (Return_Address),
+               From_Name    => To_String (Manager_Name),
+               Reply_To     => To_String (Return_Address),
                App_Password => To_String (App_Password),
                To_Name      => To_Name,
                To_Address   => To_Address,
@@ -2399,7 +2401,8 @@ procedure Emailer is
                       return Gmail_Smtp.Ticket is
      (Gmail_Smtp.Hold
         (Login_Address => Login_Account,
-         From_Address  => To_String (Return_Address),
+         From_Name     => To_String (Manager_Name),
+         Reply_To      => To_String (Return_Address),
          App_Password  => To_String (App_Password),
          To_Name       => "",
          To_Address    => To_Address,
@@ -2421,7 +2424,8 @@ procedure Emailer is
       end if;
       Gmail_Smtp.Send
         (Login_Address => Login_Account,
-         From_Address => To_String (Return_Address),
+         From_Name    => To_String (Manager_Name),
+         Reply_To     => To_String (Return_Address),
          App_Password => To_String (App_Password),
          To_Name      => "",
          To_Address   => To_String (Failure_Address),
@@ -2734,7 +2738,8 @@ procedure Emailer is
                         begin
                            Gmail_Smtp.Send
                              (Login_Address => Login_Account,
-                              From_Address => To_String (Return_Address),
+                              From_Name    => To_String (Manager_Name),
+                              Reply_To     => To_String (Return_Address),
                               App_Password => To_String (App_Password),
                               To_Name      => Name,
                               To_Address   => Address,
@@ -3045,7 +3050,8 @@ procedure Emailer is
                else
                   Gmail_Smtp.Send
                     (Login_Address => Login_Account,
-                     From_Address => To_String (Return_Address),
+                     From_Name    => To_String (Manager_Name),
+                     Reply_To     => To_String (Return_Address),
                      App_Password => To_String (App_Password),
                      To_Name      => "",
                      To_Address   => Address,
@@ -5502,7 +5508,8 @@ procedure Emailer is
       Notes.Append
         ((Mail  => Gmail_Smtp.Hold
             (Login_Address => System_Login,
-             From_Address => System_Sender,
+             From_Name    => "",
+             Reply_To     => System_Sender,
              App_Password => To_String (App_Password),
              To_Name      => "",
              To_Address   => To_String (System_Address),
@@ -5587,7 +5594,8 @@ procedure Emailer is
          Notes.Append
            ((Mail  => Gmail_Smtp.Hold
                (Login_Address => System_Login,
-                From_Address => System_Sender,
+                From_Name    => "",
+                Reply_To     => System_Sender,
                 App_Password => To_String (App_Password),
                 To_Name      => "",
                 To_Address   => To_String (System_Address),

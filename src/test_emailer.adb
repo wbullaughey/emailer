@@ -223,20 +223,26 @@ begin
    --  Message composition
    declare
       Message : constant String := Gmail_Smtp.Compose
-        ("me@gmail.com", "Ann ""A"" Lee", "ann@example.com",
+        ("Cyndy", "me@gmail.com", "cyndy@elsewhere.org",
+         "Ann ""A"" Lee", "ann@example.com",
          "Reminder" & ASCII.LF & "Bcc: x@y.z", "Line 1" & ASCII.LF & "Line 2");
    begin
       Check (Contains (Message, "To: ""Ann \""A\"" Lee"" <ann@example.com>"
                                 & ASCII.CR & ASCII.LF), "compose To");
-      --  Gmail may overwrite From, so this is what a reply follows.
-      Check (Contains (Message, "Reply-To: <me@gmail.com>"
+      --  The From is the account signed in, named for whoever the mail is
+      --  really from, because Gmail overwrites any other address. Replies
+      --  go to the return address, which Gmail leaves alone.
+      Check (Contains (Message, "From: ""Cyndy"" <me@gmail.com>"
+                                & ASCII.CR & ASCII.LF), "compose From");
+      Check (Contains (Message, "Reply-To: <cyndy@elsewhere.org>"
                                 & ASCII.CR & ASCII.LF), "compose Reply-To");
       Check (Contains (Message, "Subject: Reminder Bcc: x@y.z" & ASCII.CR),
              "compose strips header injection");
       Check (Contains (Message, ASCII.CR & ASCII.LF & ASCII.CR & ASCII.LF
                                 & "Line 1" & ASCII.CR & ASCII.LF & "Line 2"
                                 & ASCII.CR & ASCII.LF), "compose body");
-      Check (Contains (Gmail_Smtp.Compose ("me@gmail.com", "Jos"
+      Check (Contains (Gmail_Smtp.Compose ("", "me@gmail.com", "me@gmail.com",
+                                           "Jos"
                                            & Character'Val (16#C3#)
                                            & Character'Val (16#A9#),
                                            "j@x.org", "Hi", "x"),
@@ -716,7 +722,8 @@ begin
       Check (Gmail_Smtp.Held_Count = 0, "nothing held to begin with");
       First := Gmail_Smtp.Hold
         (Login_Address => "sender@example.com",
-         From_Address  => "sender@example.com",
+         From_Name     => "Someone Else",
+         Reply_To      => "elsewhere@example.com",
          App_Password  => "not a real password",
          To_Name       => "Someone",
          To_Address    => "someone@example.com",
@@ -725,7 +732,8 @@ begin
       Check (Gmail_Smtp.Held_Count = 1, "one held");
       Second := Gmail_Smtp.Hold
         (Login_Address => "sender@example.com",
-         From_Address  => "sender@example.com",
+         From_Name     => "Someone Else",
+         Reply_To      => "elsewhere@example.com",
          App_Password  => "not a real password",
          To_Name       => "",
          To_Address    => "other@example.com",
@@ -763,7 +771,8 @@ begin
          declare
             Nowhere : constant Gmail_Smtp.Ticket := Gmail_Smtp.Hold
               (Login_Address => "sender@example.com",
-               From_Address  => "sender@example.com",
+               From_Name     => "Someone Else",
+         Reply_To      => "elsewhere@example.com",
                App_Password  => "not a real password",
                To_Name       => "",
                To_Address    => "not an address",

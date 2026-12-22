@@ -3,12 +3,26 @@
 --  Gmail requires an app password (Google Account > Security > 2-Step
 --  Verification > App passwords), not the account's normal password.
 --
---  The login is separate from the From. Login_Address is the account the
---  program signs in to, which owns App_Password; From_Address is what the
---  recipient sees in the From line. They are the same for an ordinary send,
---  but may differ so a message can be sent from an address the login account
---  has set up as a verified Gmail "send as" alias, without that address's own
---  app password.
+--  Three addresses, each doing its own job.
+--
+--  Login_Address is the account the program signs in to, which owns
+--  App_Password. It is also the From the recipient sees, under From_Name:
+--  the mail did come from that account, and saying so is the only honest
+--  thing a message can say about itself.
+--
+--  Reply_To is the schedule's RETURN_ADDRESS, where answers are wanted --
+--  usually whoever looks after the schedule, on a mailbox of their own that
+--  has nothing to do with the sending account. It goes in the Reply-To.
+--
+--  Putting that address in From instead does not work, and fails quietly.
+--  Gmail overwrites a From that is not the account signed in, unless that
+--  address has been verified in Settings > Accounts as a "send as" alias --
+--  which means its owner granting the sending account standing permission to
+--  send mail as them, a thing two different people have no reason to do. The
+--  message is still delivered; the only trace is an X-Google-Original-From
+--  header no mail reader shows. Reply-To is left alone, so answers reach the
+--  right person whether or not any alias exists, and From_Name is what puts
+--  their name on it.
 
 package Gmail_Smtp is
 
@@ -17,7 +31,8 @@ package Gmail_Smtp is
    --  Send one message, on a connection of its own. Raises Send_Error.
    procedure Send
      (Login_Address : String;
-      From_Address  : String;
+      From_Name     : String;
+      Reply_To      : String;
       App_Password  : String;
       To_Name       : String;
       To_Address    : String;
@@ -44,7 +59,8 @@ package Gmail_Smtp is
    --  that cannot be sent to at all, which costs no connection to find out.
    function Hold
      (Login_Address : String;
-      From_Address  : String;
+      From_Name     : String;
+      Reply_To      : String;
       App_Password  : String;
       To_Name       : String;
       To_Address    : String;
@@ -77,7 +93,9 @@ package Gmail_Smtp is
 
    --  The message as sent, with CRLF line endings. Exposed for testing.
    function Compose
-     (From_Address : String;
+     (From_Name    : String;
+      From_Address : String;
+      Reply_To     : String;
       To_Name      : String;
       To_Address   : String;
       Subject      : String;

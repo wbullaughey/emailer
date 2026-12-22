@@ -91,21 +91,21 @@ package body Gmail_Smtp is
    end Date_Header;
 
    function Compose
-     (From_Address : String;
+     (From_Name    : String;
+      From_Address : String;
+      Reply_To     : String;
       To_Name      : String;
       To_Address   : String;
       Subject      : String;
       Body_Text    : String) return String
    is
+      --  From_Address is the account that signed in, so Gmail has nothing to
+      --  rewrite, and From_Name puts the right person's name on it. Replies
+      --  go where the schedule asked, which is a mailbox Gmail knows nothing
+      --  about: see the note in the spec for why it cannot be the From.
       Result : Unbounded_String := To_Unbounded_String
-        ("From: " & Mailbox ("", From_Address) & CRLF
-         --  Replies go to the return address even when the From does not.
-         --  Gmail rewrites From to the account that signed in unless the
-         --  return address is a verified "send as" alias of it, and says so
-         --  only in an X-Google-Original-From header the reader never sees,
-         --  so a reply went to the login account and not to whoever asked
-         --  for the reminder. Reply-To it leaves alone.
-         & "Reply-To: " & Mailbox ("", From_Address) & CRLF
+        ("From: " & Mailbox (From_Name, From_Address) & CRLF
+         & "Reply-To: " & Mailbox ("", Reply_To) & CRLF
          & "To: " & Mailbox (To_Name, To_Address) & CRLF
          & "Subject: " & Header_Text (Subject) & CRLF
          & "Date: " & Date_Header & CRLF
@@ -145,14 +145,14 @@ package body Gmail_Smtp is
    Place : Unbounded_String;   --  the directory the messages are written in
 
    procedure Check_Addresses
-     (Login_Address, From_Address, To_Address : String) is
+     (Login_Address, Reply_To, To_Address : String) is
    begin
       if not Valid_Address (Login_Address) then
          raise Send_Error with
            "invalid login address """ & Login_Address & """";
-      elsif not Valid_Address (From_Address) then
+      elsif not Valid_Address (Reply_To) then
          raise Send_Error with
-           "invalid return address """ & From_Address & """";
+           "invalid return address """ & Reply_To & """";
       elsif not Valid_Address (To_Address) then
          raise Send_Error with "invalid address """ & To_Address & """";
       end if;
@@ -172,7 +172,8 @@ package body Gmail_Smtp is
 
    function Hold
      (Login_Address : String;
-      From_Address  : String;
+      From_Name     : String;
+      Reply_To      : String;
       App_Password  : String;
       To_Name       : String;
       To_Address    : String;
@@ -181,7 +182,7 @@ package body Gmail_Smtp is
    is
       File : Unbounded_String;
    begin
-      Check_Addresses (Login_Address, From_Address, To_Address);
+      Check_Addresses (Login_Address, Reply_To, To_Address);
       if Place = Null_Unbounded_String then
          Place := To_Unbounded_String
                     (Ada_Lib.Directory.Make_Private_Directory);
@@ -192,7 +193,8 @@ package body Gmail_Smtp is
                    Ada.Strings.Both)
               & ".eml";
       Ada_Lib.Directory.Write_File
-        (To_String (File), Compose (From_Address, To_Name, To_Address,
+        (To_String (File), Compose (From_Name, Login_Address,
+                                    Reply_To, To_Name, To_Address,
                                     Subject, Body_Text));
       Queue.Append ((Login    => To_Unbounded_String (Login_Address),
                      Password => To_Unbounded_String (App_Password),
@@ -374,7 +376,8 @@ package body Gmail_Smtp is
 
    procedure Send
      (Login_Address : String;
-      From_Address  : String;
+      From_Name     : String;
+      Reply_To      : String;
       App_Password  : String;
       To_Name       : String;
       To_Address    : String;
@@ -397,9 +400,10 @@ package body Gmail_Smtp is
       end Delete_Directory;
 
    begin
-      Check_Addresses (Login_Address, From_Address, To_Address);
+      Check_Addresses (Login_Address, Reply_To, To_Address);
       Ada_Lib.Directory.Write_File
-        (Message, Compose (From_Address, To_Name, To_Address, Subject,
+        (Message, Compose (From_Name, Login_Address, Reply_To,
+                           To_Name, To_Address, Subject,
                            Body_Text));
       External_Tools.Curl_Transfer
         (One_Transfer (Login_Address, App_Password, To_Address, Message,
