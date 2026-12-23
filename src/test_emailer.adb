@@ -601,6 +601,50 @@ begin
      (Reminder_Text.Fill ("@_+_@ 2 3", "", "", "", 0),
       "5", "an operator on its own");
 
+   --  @@ELSE@@ and @@ELSIF@@. A condition is true when it is a non-empty
+   --  string, so a variable the message does not set is the false case and
+   --  one it sets is the true case. Written out because "0" is a string of
+   --  one character and so is true: a number has to be compared, as the
+   --  @_=_@ cases below do, and cannot be used as a condition on its own.
+   Check_Equal
+     (Reminder_Text.Fill ("@@IF@@ @_job_@ has@@ELSE@@ none@@END_IF@@",
+                          "", "", "", 0),
+      " none", "else taken when the condition is empty");
+   Check_Equal
+     (Reminder_Text.Fill ("@@IF@@ @_job_@ has@@ELSE@@ none@@END_IF@@",
+                          "", "", "", 0, Job => "Camera"),
+      " has", "else not taken when the condition is set");
+
+   --  An @@ELSIF@@ chain: the first true branch wins, and the else answers
+   --  for a chain in which none of them is.
+   Check_Equal
+     (Reminder_Text.Fill
+        ("@@IF@@ @_job_@ a@@ELSIF@@ @_tab_@ b@@ELSE@@ c@@END_IF@@",
+         "", "", "", 0, Tab => "Camera"),
+      " b", "elsif taken when the if is empty");
+   Check_Equal
+     (Reminder_Text.Fill
+        ("@@IF@@ @_job_@ a@@ELSIF@@ @_tab_@ b@@ELSE@@ c@@END_IF@@",
+         "", "", "", 0, Job => "Camera", Tab => "Sound"),
+      " a", "the if wins over a later elsif");
+   Check_Equal
+     (Reminder_Text.Fill
+        ("@@IF@@ @_job_@ a@@ELSIF@@ @_tab_@ b@@ELSE@@ c@@END_IF@@",
+         "", "", "", 0),
+      " c", "else taken when no branch of the chain is true");
+
+   --  A number is compared rather than used as a condition.
+   Check_Equal
+     (Reminder_Text.Fill
+        ("@@IF@@ @_days_@ @_=_@ 3 three@@ELSE@@ other@@END_IF@@",
+         "", "", "", 3),
+      " three", "a comparison that holds");
+   Check_Equal
+     (Reminder_Text.Fill
+        ("@@IF@@ @_days_@ @_=_@ 3 three@@ELSE@@ other@@END_IF@@",
+         "", "", "", 1),
+      " other", "a comparison that does not hold");
+
    Check (Ada.Directories.Exists (Dir), "private directory");
    Ada_Lib.Directory.Delete
      (Dir, Ada_Lib.Directory.Allow_Directories, Ignore_Errors => True);
