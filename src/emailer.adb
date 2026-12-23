@@ -652,15 +652,19 @@ procedure Emailer is
      (if Alert_Address /= Null_Unbounded_String then Alert_Address
       else System_Address);
 
-   --  The Gmail account a per-schedule send signs in to, and the From the
-   --  recipient sees. GMAIL_APP_PASSWORD belongs to the ALERT_EMAIL account,
-   --  so that is the account to sign in as; RETURN_ADDRESS is a mailbox
-   --  belonging to whoever looks after the schedule, which may be another
-   --  person altogether, and goes in the Reply-To. A schedule with no
-   --  ALERT_EMAIL falls back to the return address, as before.
-   function Login_Account return String is
-     (if Alert_Address /= Null_Unbounded_String then To_String (Alert_Address)
-      else To_String (Return_Address));
+   --  The Gmail account every send signs in to, and the From the recipient
+   --  sees. There is one app password, belonging to one account, so there
+   --  is one account to sign in as, and SYSTEM_EMAIL is where the sheet
+   --  names it: the program's own address, not any schedule's.
+   --
+   --  ALERT_EMAIL and RETURN_ADDRESS are not identities to sign in as.
+   --  ALERT_EMAIL is somewhere notices are sent to, and RETURN_ADDRESS a
+   --  mailbox belonging to whoever looks after the schedule, which may be
+   --  another person altogether; that one goes in the Reply-To, which is
+   --  how a reply reaches them. Signing in as either asks Gmail for an
+   --  account whose password the program does not hold, which it answers
+   --  with 535, and the schedule can send nothing at all.
+   function Login_Account return String is (To_String (System_Address));
 
    --  The Supervisor of the tab being checked, from its SUPERVISOR_N row.
    --  Set by the loop that opens each tab, as Log_Prefix is, and read only
@@ -1567,6 +1571,17 @@ procedure Emailer is
       if Interval_Set and then Fast_Set then
          raise Usage_Error with
            "the Options tab gives both INTERVAL and FAST; use one";
+      end if;
+
+      --  Every message signs in as this one account and is sent from it, so
+      --  without it there is nothing to send as. Asked for here, while the
+      --  Scheduler sheet is the thing being read, rather than at the first
+      --  send, which is after the program has said it started.
+      if System_Address = Null_Unbounded_String then
+         raise Usage_Error with
+           "the Scheduler sheet's Options tab needs a system-email row:"
+           & " the address every message is sent from, and the account"
+           & " GMAIL_APP_PASSWORD belongs to";
       end if;
    exception
       when E : Ada_Lib.Sheet.Sheet_Error =>
@@ -5513,24 +5528,16 @@ procedure Emailer is
 
    --  The Gmail account such a note signs in to, which is not the address it
    --  is sent from. GMAIL_APP_PASSWORD belongs to an ALERT_EMAIL account, as
-   --  Login_Account says, so the first schedule's is the one to sign in as
-   --  for a note that belongs to no schedule; SYSTEM_EMAIL, where the note
-   --  is going, stands in when no schedule names an alert address.
+   --  Login_Account says: the one account the app password belongs to,
+   --  which a note about the program has as much claim on as any schedule's
+   --  mail does.
    --
-   --  These notes used to sign in as System_Sender. A RETURN_ADDRESS may be
-   --  an address on another account, set up as a verified Gmail "send as"
-   --  alias, with no app password and indeed no account of its own -- which
-   --  is the whole reason Login_Account exists -- so Gmail answered every
-   --  one of them with 535, and the program could never report that it had
-   --  started or that it was still running.
-   function System_Login return String is
-     (if not Schedules.Is_Empty
-        and then Schedules.First_Element.Alert_Address
-                 /= Null_Unbounded_String
-      then To_String (Schedules.First_Element.Alert_Address)
-      elsif System_Address /= Null_Unbounded_String
-      then To_String (System_Address)
-      else System_Sender);
+   --  These notes used to sign in as System_Sender, a RETURN_ADDRESS, and
+   --  then as whichever schedule happened to be first. Both are addresses
+   --  the program holds no password for, so Gmail answered them with 535
+   --  and the program could not report that it had started or that it was
+   --  still running.
+   function System_Login return String is (Login_Account);
 
    --  Sent once per run, to SYSTEM_EMAIL. That the program started is a fact
    --  about the program and not about any one schedule, so it goes to one
