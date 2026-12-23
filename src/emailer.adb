@@ -731,7 +731,26 @@ procedure Emailer is
    --  SIGNUP_URL row on each schedule's Options tab, which said the same
    --  thing a second time and was left empty on every schedule but one, so
    --  a template naming it sent <a href=""> to the reader.
-   function Signup_Url return String is (To_String (Url));
+   --
+   --  Without the ?gid= and #gid= the url carries. Those name whichever tab
+   --  was open when somebody copied the url into the Schedules tab, which is
+   --  as often Options or Emailer Status as the schedule itself, and the
+   --  reader of a reminder has no business on either. Cut, the link opens
+   --  the sheet's first tab. Only the link is cut: the program still opens
+   --  the sheet by the url as written.
+   function Signup_Url return String is
+      Whole : constant String := To_String (Url);
+      Last  : Natural := Whole'Last;
+   begin
+      for I in Whole'Range loop
+         if Whole (I) = '?' or else Whole (I) = '#' then
+            Last := I - 1;
+            exit;
+         end if;
+      end loop;
+      return Whole (Whole'First .. Last);
+   end Signup_Url;
+
    --  The MANAGER_NAME row: who runs the schedule as a whole, as
    --  @_manager_name_@. The supervisor variables name whoever looks after one
    --  tab; this names the person behind the whole schedule, so a message that
