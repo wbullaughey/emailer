@@ -5805,6 +5805,28 @@ procedure Emailer is
       Book : constant Ada_Lib.Sheet.Spreadsheet_Type :=
         Ada_Lib.Sheet.Open (To_String (Url));
    begin
+      --  A schedule with no signup-url row, or one with nothing in its
+      --  value, leaves @_signup_url_@ empty, and a template that builds a
+      --  link out of it sends an anchor whose href is "": the message looks
+      --  right and the link goes nowhere. Said once in the log and put in
+      --  the daily report, so the alert address hears about it, rather than
+      --  refused: the schedule's reminders are worth sending without it.
+      if Signup_Url = Null_Unbounded_String then
+         declare
+            Text : constant String :=
+              To_String (Log_Prefix)
+              & ": the Options tab has no signup-url, so a template naming"
+              & " @_signup_url_@ links nowhere";
+         begin
+            Note_Problem (Text);
+            if not Warned.Contains (Text) then
+               Warned.Include (Text);
+               Log ("the Options tab has no signup-url, so a template"
+                    & " naming @_signup_url_@ links nowhere");
+            end if;
+         end;
+      end if;
+
       Schedule_Emails.Clear;
       Answers_Ready := False;
       Tabs_Read := 0;
