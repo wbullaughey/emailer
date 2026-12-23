@@ -958,6 +958,40 @@ procedure Emailer is
       and then (for all C of Name (Name'First + 11 .. Name'Last) =>
                   C in '0' .. '9'));
 
+   --  Every name an Options tab may use. Apply_Option tests this before it
+   --  looks at the value, because a row with no value returns from there
+   --  without the name being compared to anything: that is how
+   --  substitue_column and subsitue_date sat in a sheet unread, which is
+   --  what the Options loop says must not happen. Each name here must have
+   --  a branch in Apply_Option, and each branch a name here; either on its
+   --  own raises Usage_Error rather than going quiet.
+   function Known_Option (Name : String) return Boolean is
+     (Is_Tab_Option (Name) or else Is_Supervisor_Option (Name)
+      or else Name = "AGE_WEEKS" or else Name = "ALERT_EMAIL"
+      or else Name = "ALERT_TEXT" or else Name = "CONSENT_COLUMN"
+      or else Name = "DAYS_BEFORE" or else Name = "EMAILER_COLUMN"
+      or else Name = "EMAIL_COLUMN" or else Name = "FAST"
+      or else Name = "FIRST_DATE_COLUMN" or else Name = "FIRST_JOB_COLUMN"
+      or else Name = "FOLDER" or else Name = "FROM"
+      or else Name = "HEARTBEAT" or else Name = "HOURS_BEFORE"
+      or else Name = "INTERVAL" or else Name = "LOG"
+      or else Name = "MANAGER_NAME" or else Name = "MESSAGE_FOLDER"
+      or else Name = "NAME_COLUMN" or else Name = "NOTIFY_START"
+      or else Name = "NUMBER_TABS" or else Name = "PHONE_COLUMN"
+      or else Name = "PREFER_COLUMN" or else Name = "RESPONSES"
+      or else Name = "RETURN_ADDRESS" or else Name = "SHEET_NAME"
+      or else Name = "SIGNUP_URL" or else Name = "STATUS_TAB"
+      or else Name = "SUBSTITUTE_COLUMN" or else Name = "SUBSTITUTE_DATE"
+      or else Name = "SUBSTITUTE_EMAIL" or else Name = "SUBSTITUTE_TEXT"
+      or else Name = "SUPERVISOR" or else Name = "SYSTEM_EMAIL"
+      or else Name = "TAB" or else Name = "TEMPLATE_FILE"
+      or else Name = "TWILIO_FROM" or else Name = "TWILIO_SID"
+      or else Name = "UNASSIGNED" or else Name = "UNASSIGNED_EARLY"
+      or else Name = "UNASSIGNED_EARLY_DAYS"
+      or else Name = "UNASSIGNED_EARLY_EMAIL"
+      or else Name = "UNASSIGNED_EARLY_TEXT" or else Name = "UNASSIGNED_EMAIL"
+      or else Name = "UNASSIGNED_TEXT" or else Name = "URL");
+
    --  A tab row names the tab in column B and nothing else. Columns C and D
    --  once named template files for that tab alone; nothing has read them
    --  for some time, so a sheet that still fills them is asking for
@@ -984,6 +1018,12 @@ procedure Emailer is
    is
       Value : constant String := Trim (To_String (Values (1)));
    begin
+      --  The name before the value: an empty value returns just below
+      --  without reaching any test of the name, so a misspelt row would
+      --  otherwise pass unread for as long as nobody filled it in.
+      if not Known_Option (Name) then
+         raise Usage_Error with "unknown option in the Options tab: " & Name;
+      end if;
       if Value = "" then
          return;
       elsif Name = "TEMPLATE_FILE"
@@ -1315,7 +1355,9 @@ procedure Emailer is
          end if;
          System_Address := To_Unbounded_String (Value);
       else
-         raise Usage_Error with "unknown option in the Options tab: " & Name;
+         --  Known_Option let it through, so the two have drifted apart.
+         raise Usage_Error with
+           Name & " is a known option that nothing here applies";
       end if;
    end Apply_Option;
 
