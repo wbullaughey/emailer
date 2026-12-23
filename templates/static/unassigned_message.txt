@@ -1,0 +1,9 @@
+Subject: No one is scheduled for @_job_@ on @_date_@
+
+Hi @_name_@,
+
+No one is signed up for @_job_@ on @_date_@.
+
+@_name_@, please find someone to cover it. You can also sign up on the <a href="@_signup_url_@" target="Schedule">Schedule</a>.
+Template="@_template_location_@"
+

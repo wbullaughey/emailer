@@ -1,0 +1,3 @@
+@_name_@, you are scheduled to operate @_tab_@ on @_short_@. Can't make it? Text @_supervisor.name_@ at @_supervisor.phone_@.
+Your Schedule is "@_signup_url_@".
+Reply STOP to stop texts.

@@ -1,4 +1,4 @@
-Subject: @_sheet_@ @_tab_@ operator on @_date_@
+Subject: @_tab_@ operator on @_date_@
 
 Hi @_name_@,
 
@@ -6,5 +6,8 @@ You are scheduled to operate the @_tab_@ on @_date_@.
 
 If you will be unable to do the @_tab_@ on @_date_@ please text @_supervisor.name_@ at @_supervisor.phone_@.
 
+Your <a href="@_signup_url_@" target="Schedule">Schedule</a>.
+
 Thanks much,
 @_supervisor.name_@
+Template="@_template_location_@"

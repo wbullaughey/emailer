@@ -1,7 +1,0 @@
-Subject: No one is scheduled for @_job_@ on @_date_@
-
-Hi @_name_@,
-
-No one is signed up for @_job_@ on @_date_@.
-
-Please find someone to cover it. You can also sign up on the schedule.

@@ -1,0 +1,3 @@
+No one is signed up for @_job_@ on @_short_@. Can you cover it?
+Your Schedule is "@_signup_url_@".
+Reply STOP to stop texts.
