@@ -51,6 +51,14 @@ package Reminder_Text is
    type Template is record
       Subject   : Ada.Strings.Unbounded.Unbounded_String;
       Body_Text : Ada.Strings.Unbounded.Unbounded_String;
+
+      --  The whole path of the file the template was read from, directory
+      --  and file name, which a template names as @_template_location_@.
+      --  Empty for the built-in wording, which was read from no file. Load
+      --  fills it in; a schedule that falls back to the shared folder gets
+      --  that file here, not one in its own, so the message says which file
+      --  was really used.
+      Location  : Ada.Strings.Unbounded.Unbounded_String;
    end record;
 
    function Default_Template return Template;
@@ -82,6 +90,8 @@ package Reminder_Text is
       Supervisor       : String := "";
       Supervisor_Email : String := "";
       Supervisor_Phone : String := "";
-      Manager_Name     : String := "") return String;
+      Manager_Name     : String := "";
+      Signup_Url       : String := "";
+      Template_Location : String := "") return String;
 
 end Reminder_Text;

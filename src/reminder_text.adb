@@ -1,3 +1,4 @@
+with Ada.Directories;
 with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada_Lib.Directory;
@@ -68,6 +69,19 @@ package body Reminder_Text is
    Manager_Parameter     : constant Template_Parameters.String_Parameter_Access
      := New_Parameter ("manager_name");
 
+   --  Where someone can put themselves on the schedule, from the SIGNUP_URL
+   --  row of the schedule's Options tab. Empty when that row is absent, so
+   --  a template that names it on a schedule without one expands to
+   --  nothing rather than failing.
+   Signup_Parameter      : constant Template_Parameters.String_Parameter_Access
+     := New_Parameter ("signup_url");
+
+   --  The file the template being expanded was read from, so a message can
+   --  say which one it came from: the schedule's own, or the shared one it
+   --  falls back to.
+   Location_Parameter    : constant Template_Parameters.String_Parameter_Access
+     := New_Parameter ("template_location");
+
    function Schedule_Parameters return Template_Parameters.Parameter_Array is
      (Ada_Lib.Template.Named_Parameter_Class_Access (Name_Parameter),
       Ada_Lib.Template.Named_Parameter_Class_Access (Email_Parameter),
@@ -85,21 +99,25 @@ package body Reminder_Text is
         (Supervisor_Email_Parameter),
       Ada_Lib.Template.Named_Parameter_Class_Access
         (Supervisor_Phone_Parameter),
-      Ada_Lib.Template.Named_Parameter_Class_Access (Manager_Parameter));
+      Ada_Lib.Template.Named_Parameter_Class_Access (Manager_Parameter),
+      Ada_Lib.Template.Named_Parameter_Class_Access (Signup_Parameter),
+      Ada_Lib.Template.Named_Parameter_Class_Access (Location_Parameter));
 
    function Default_Template return Template is
      ((Subject   => To_Unbounded_String ("Reminder: @_date_@"),
        Body_Text => To_Unbounded_String
          ("Hello @_name_@," & LF & LF
           & "This is a reminder that you are scheduled for @_date_@"
-          & " (@_when_@)." & LF)));
+          & " (@_when_@)." & LF),
+       Location  => Null_Unbounded_String));
 
    function Default_Job_Template return Template is
      ((Subject   => To_Unbounded_String ("Reminder: @_job_@ on @_date_@"),
        Body_Text => To_Unbounded_String
          ("Hello @_name_@," & LF & LF
           & "This is a reminder that you are scheduled for @_job_@ on"
-          & " @_date_@ (@_when_@)." & LF & LF & "@_description_@" & LF)));
+          & " @_date_@ (@_when_@)." & LF & LF & "@_description_@" & LF),
+       Location  => Null_Unbounded_String));
 
    function Default_Event_Template (With_Tab : Boolean) return Template is
      ((Subject   => To_Unbounded_String
@@ -109,14 +127,16 @@ package body Reminder_Text is
           & "This is a reminder that you are scheduled for "
           & (if With_Tab then "@_tab_@ at " else "")
           & "a special event (@_when_@)." & LF & LF
-          & "@_description_@" & LF & "@_date_@ at @_time_@" & LF)));
+          & "@_description_@" & LF & "@_date_@ at @_time_@" & LF),
+       Location  => Null_Unbounded_String));
 
    function Default_Event_Text (With_Tab : Boolean) return Template is
      ((Subject   => Null_Unbounded_String,
        Body_Text => To_Unbounded_String
          ("You are scheduled for " & (if With_Tab then "@_tab_@ at " else "")
           & "a special event: @_description_@,"
-          & " @_short_@ at @_time_@. Reply STOP to stop texts.")));
+          & " @_short_@ at @_time_@. Reply STOP to stop texts."),
+       Location  => Null_Unbounded_String));
 
    --  Read_File is called here, not in a declaration, so that a missing
    --  file reaches the handler below instead of escaping as IO_Failed.
@@ -130,6 +150,15 @@ package body Reminder_Text is
 
    function Load (Path : String) return Template is
       Content : constant String := Read_Template_File (Path);
+      Full    : constant String := Ada.Directories.Full_Name (Path);
+      --  The directory and the file name, joined by a slash: the whole path
+      --  of the file this wording was read from, so a template can make a
+      --  file:// link that opens the template itself. Full, not the relative
+      --  path the program was given, so it still means something when the
+      --  message is read somewhere else.
+      Where   : constant String :=
+        Ada.Directories.Containing_Directory (Full) & "/"
+        & Ada.Directories.Simple_Name (Full);
       Prefix  : constant String := "Subject:";
       Eol     : Natural := Ada.Strings.Fixed.Index (Content, (1 => LF));
       Result  : Template;
@@ -146,7 +175,8 @@ package body Reminder_Text is
          then
             --  No subject line: the whole file is the message body.
             return (Subject   => Null_Unbounded_String,
-                    Body_Text => To_Unbounded_String (Content));
+                    Body_Text => To_Unbounded_String (Content),
+                    Location  => To_Unbounded_String (Where));
          end if;
          Result.Subject := To_Unbounded_String
            (Ada.Strings.Fixed.Trim
@@ -159,6 +189,7 @@ package body Reminder_Text is
       end if;
       Result.Body_Text := To_Unbounded_String
         (Content (Integer'Min (Eol + 1, Content'Last + 1) .. Content'Last));
+      Result.Location := To_Unbounded_String (Where);
       return Result;
    end Load;
 
@@ -177,7 +208,9 @@ package body Reminder_Text is
       Supervisor       : String := "";
       Supervisor_Email : String := "";
       Supervisor_Phone : String := "";
-      Manager_Name     : String := "") return String
+      Manager_Name     : String := "";
+      Signup_Url       : String := "";
+      Template_Location : String := "") return String
    is
       Days_Image : constant String :=
         Ada.Strings.Fixed.Trim (Natural'Image (Days_Until), Ada.Strings.Left);
@@ -206,6 +239,9 @@ package body Reminder_Text is
       Template_Parameters.Set
         (Supervisor_Phone_Parameter.all, 1, Supervisor_Phone);
       Template_Parameters.Set (Manager_Parameter.all, 1, Manager_Name);
+      Template_Parameters.Set (Signup_Parameter.all, 1, Signup_Url);
+      Template_Parameters.Set
+        (Location_Parameter.all, 1, Template_Location);
 
       return Ada_Lib.Template.Compile.Compile
         (Compiled, Pattern, Schedule_Parameters);

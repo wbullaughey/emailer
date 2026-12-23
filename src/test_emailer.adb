@@ -189,6 +189,37 @@ begin
       Check_Equal (Reminder_Text.Fill ("@_when_@", "", "", "", 1), "tomorrow",
                    "fill tomorrow");
 
+      --  The signup url, which a template puts behind a phrase now that mail
+      --  goes out as HTML.
+      Check_Equal
+        (Reminder_Text.Fill
+           ("sign up on <a href=""@_signup_url_@"">the schedule</a>",
+            "Ann", "a@b.c", "Monday", 3,
+            Signup_Url => "http://x.org/s"),
+         "sign up on <a href=""http://x.org/s"">the schedule</a>",
+         "fill signup url");
+
+      --  Which file the wording was read from, directory and file name, so
+      --  a message can say whether it came from the schedule's own folder
+      --  or the shared one.
+      Check_Equal
+        (Reminder_Text.Fill
+           ("from @_template_location_@", "", "", "", 0,
+            Template_Location =>
+              "/x/templates/dynamic/grocery_cards/message_day_of.txt"),
+         "from /x/templates/dynamic/grocery_cards/message_day_of.txt",
+         "fill template location");
+
+      --  The built-in wording was read from no file, so it has none.
+      Check_Equal (Reminder_Text.Fill ("[@_template_location_@]",
+                                       "", "", "", 0),
+                   "[]", "fill template location when built in");
+
+      --  A schedule with no SIGNUP_URL row leaves it empty rather than
+      --  failing, as every other parameter that does not apply does.
+      Check_Equal (Reminder_Text.Fill ("[@_signup_url_@]", "", "", "", 0),
+                   "[]", "fill signup url when unset");
+
       --  A name nothing defines is an error now, where a curly-brace
       --  placeholder used to reach the recipient as literal text.
       declare

@@ -2075,12 +2075,14 @@ procedure Emailer is
         (To_String (Pattern.Subject), To_Name, Address, Date_Text, Days, Tab,
          Short, Job, Description, Time, Template_Prefix,
          To_String (Tab_Supervisor_Name), To_String (Tab_Supervisor),
-         To_String (Tab_Supervisor_Phone), To_String (Manager_Name));
+         To_String (Tab_Supervisor_Phone), To_String (Manager_Name),
+         To_String (Signup_Url), To_String (Pattern.Location));
       Body_Text : constant String := Reminder_Text.Fill
         (To_String (Pattern.Body_Text), To_Name, Address, Date_Text, Days, Tab,
          Short, Job, Description, Time, Template_Prefix,
          To_String (Tab_Supervisor_Name), To_String (Tab_Supervisor),
-         To_String (Tab_Supervisor_Phone), To_String (Manager_Name));
+         To_String (Tab_Supervisor_Phone), To_String (Manager_Name),
+         To_String (Signup_Url), To_String (Pattern.Location));
 
       --  Print the message for a dry run, indented under its log line.
       procedure Show_Body is
