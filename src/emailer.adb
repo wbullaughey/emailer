@@ -725,7 +725,13 @@ procedure Emailer is
    Prefer_Column  : Ada_Lib.Sheet.Column_Type := 4;   --  D
    Consent_Column : Ada_Lib.Sheet.Column_Type := 5;   --  E
    Responses_Url  : Unbounded_String;   --  the form's responses sheet
-   Signup_Url     : Unbounded_String;
+
+   --  Where a message sends someone to sign up: the schedule's own sheet,
+   --  which Url holds from the Schedules tab of the Scheduler. It was a
+   --  SIGNUP_URL row on each schedule's Options tab, which said the same
+   --  thing a second time and was left empty on every schedule but one, so
+   --  a template naming it sent <a href=""> to the reader.
+   function Signup_Url return String is (To_String (Url));
    --  The MANAGER_NAME row: who runs the schedule as a whole, as
    --  @_manager_name_@. The supervisor variables name whoever looks after one
    --  tab; this names the person behind the whole schedule, so a message that
@@ -994,7 +1000,7 @@ procedure Emailer is
       or else Name = "NUMBER_TABS" or else Name = "PHONE_COLUMN"
       or else Name = "PREFER_COLUMN" or else Name = "RESPONSES"
       or else Name = "RETURN_ADDRESS" or else Name = "SHEET_NAME"
-      or else Name = "SIGNUP_URL" or else Name = "STATUS_TAB"
+      or else Name = "STATUS_TAB"
       or else Name = "SUBSTITUTE_COLUMN" or else Name = "SUBSTITUTE_DATE"
       or else Name = "SUBSTITUTE_EMAIL" or else Name = "SUBSTITUTE_TEXT"
       or else Name = "SUPERVISOR" or else Name = "SYSTEM_EMAIL"
@@ -1032,6 +1038,14 @@ procedure Emailer is
    is
       Value : constant String := Trim (To_String (Values (1)));
    begin
+      --  A row with nothing in its first column is not an option at all:
+      --  sheets are written by hand and a blank line between groups of
+      --  rows is ordinary. Asked before the name is judged, or every such
+      --  line would be an unknown option.
+      if Name = "" then
+         return;
+      end if;
+
       --  The name before the value: an empty value returns just below
       --  without reaching any test of the name, so a misspelt row would
       --  otherwise pass unread for as long as nobody filled it in.
@@ -1179,8 +1193,6 @@ procedure Emailer is
          Prefer_Column := Sheet_Columns.To_Column (Value);
       elsif Name = "RESPONSES" then
          Responses_Url := To_Unbounded_String (Value);
-      elsif Name = "SIGNUP_URL" then
-         Signup_Url := To_Unbounded_String (Value);
       elsif Name = "MANAGER_NAME" then
          Manager_Name := To_Unbounded_String (Value);
       elsif Name = "MESSAGE_FOLDER" then
@@ -2145,14 +2157,14 @@ procedure Emailer is
          Short, Job, Description, Time, Template_Prefix,
          To_String (Tab_Supervisor_Name), To_String (Tab_Supervisor),
          To_String (Tab_Supervisor_Phone), To_String (Manager_Name),
-         To_String (Signup_Url), To_String (Pattern.Location),
+         Signup_Url, To_String (Pattern.Location),
          (if Test_Run then "true" else ""));
       Body_Text : constant String := Reminder_Text.Fill
         (To_String (Pattern.Body_Text), To_Name, Address, Date_Text, Days, Tab,
          Short, Job, Description, Time, Template_Prefix,
          To_String (Tab_Supervisor_Name), To_String (Tab_Supervisor),
          To_String (Tab_Supervisor_Phone), To_String (Manager_Name),
-         To_String (Signup_Url), To_String (Pattern.Location),
+         Signup_Url, To_String (Pattern.Location),
          (if Test_Run then "true" else ""));
 
       --  Print the message for a dry run, indented under its log line.
@@ -3102,9 +3114,7 @@ procedure Emailer is
    procedure Notify_Form_Mismatches (Book : Ada_Lib.Sheet.Spreadsheet_Type) is
       Today : constant String :=
         Schedule_Dates.Iso_Image (Schedule_Dates.Today);
-      Link  : constant String :=
-        (if Signup_Url = Null_Unbounded_String then ""
-         else " " & To_String (Signup_Url));
+      Link  : constant String := " " & Signup_Url;
    begin
       --  Only when every tab was read this cycle. A tab whose read failed
       --  has its volunteers missing from Schedule_Emails, and would be
@@ -5407,7 +5417,6 @@ procedure Emailer is
       Prefer_Column   : Ada_Lib.Sheet.Column_Type;
       Consent_Column  : Ada_Lib.Sheet.Column_Type;
       Responses_Url   : Unbounded_String;
-      Signup_Url      : Unbounded_String;
       Manager_Name    : Unbounded_String;
       Message_Folder  : Unbounded_String;
       Seen_Now        : Problem_Vectors.Vector;
@@ -5464,7 +5473,6 @@ procedure Emailer is
       Target.Prefer_Column := Prefer_Column;
       Target.Consent_Column := Consent_Column;
       Target.Responses_Url := Responses_Url;
-      Target.Signup_Url := Signup_Url;
       Target.Manager_Name := Manager_Name;
       Target.Message_Folder := Message_Folder;
       Target.Seen_Now := Seen_Now;
@@ -5517,7 +5525,6 @@ procedure Emailer is
       Prefer_Column := Source.Prefer_Column;
       Consent_Column := Source.Consent_Column;
       Responses_Url := Source.Responses_Url;
-      Signup_Url := Source.Signup_Url;
       Manager_Name := Source.Manager_Name;
       Message_Folder := Source.Message_Folder;
       Seen_Now := Source.Seen_Now;
@@ -5805,28 +5812,6 @@ procedure Emailer is
       Book : constant Ada_Lib.Sheet.Spreadsheet_Type :=
         Ada_Lib.Sheet.Open (To_String (Url));
    begin
-      --  A schedule with no signup-url row, or one with nothing in its
-      --  value, leaves @_signup_url_@ empty, and a template that builds a
-      --  link out of it sends an anchor whose href is "": the message looks
-      --  right and the link goes nowhere. Said once in the log and put in
-      --  the daily report, so the alert address hears about it, rather than
-      --  refused: the schedule's reminders are worth sending without it.
-      if Signup_Url = Null_Unbounded_String then
-         declare
-            Text : constant String :=
-              To_String (Log_Prefix)
-              & ": the Options tab has no signup-url, so a template naming"
-              & " @_signup_url_@ links nowhere";
-         begin
-            Note_Problem (Text);
-            if not Warned.Contains (Text) then
-               Warned.Include (Text);
-               Log ("the Options tab has no signup-url, so a template"
-                    & " naming @_signup_url_@ links nowhere");
-            end if;
-         end;
-      end if;
-
       Schedule_Emails.Clear;
       Answers_Ready := False;
       Tabs_Read := 0;
