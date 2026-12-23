@@ -5,5 +5,5 @@ Hi @_name_@,
 No one is signed up for @_tab_@ on @_date_@.
 
 @_name_@, please find someone to cover it. You can also sign up on the <a href="@_signup_url_@" target="Schedule">Schedule</a>.
-@@IF@@ @_test_@ Template="@_template_location_@"@@END_IF@@
+@@IF@@ @_test_@Template="@_template_location_@"@@END_IF@@
 

@@ -10,4 +10,4 @@ Your <a href="@_signup_url_@" target="Schedule">Schedule</a>.
 
 Thanks much,
 @_supervisor.name_@
-@@IF@@ @_test_@ Template="@_template_location_@"@@END_IF@@
+@@IF@@ @_test_@Template="@_template_location_@"@@END_IF@@
