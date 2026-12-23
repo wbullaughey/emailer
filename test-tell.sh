@@ -49,6 +49,9 @@
 # A first argument of all or static chooses which test schedules to drive;
 # all is the default. Everything else is passed on to bin/emailer, so both
 # ./test-tell.sh --dry-run and ./test-tell.sh static --dry-run work.
+#
+# Every run made from here is given --test, which tells the templates so:
+# see @_test_@ in the program's own --help.
 SCHEDULES=all
 case "$1" in
    ""|-*) ;;                      # an option, or nothing: the default set
@@ -71,4 +74,7 @@ while [ -z "$MODE" ]; do
    esac
 done
 
-bin/emailer "$TEST_SHEET" $MODE "$@"
+# --test says in the templates that this is a test, as test.sh does: these
+# runs drive the test schedules, so a template that keeps a line to a test
+# run keeps it here too. Passed rather than typed, for the same reason.
+bin/emailer "$TEST_SHEET" $MODE --test "$@"
