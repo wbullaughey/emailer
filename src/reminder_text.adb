@@ -76,9 +76,20 @@ package body Reminder_Text is
    Signup_Parameter      : constant Template_Parameters.String_Parameter_Access
      := New_Parameter ("signup_url");
 
+   --  "true" when the program was given --test, and empty otherwise, so a
+   --  template can keep a line to a test run:
+   --
+   --    @@IF@@ @_test_@ Template="@_template_location_@"@@END_IF@@
+   --
+   --  Empty is what an @@IF@@ reads as false, and any non-empty string as
+   --  true, so this is a word rather than a flag of its own.
+
    --  The file the template being expanded was read from, so a message can
    --  say which one it came from: the schedule's own, or the shared one it
    --  falls back to.
+   Test_Parameter        : constant Template_Parameters.String_Parameter_Access
+     := New_Parameter ("test");
+
    Location_Parameter    : constant Template_Parameters.String_Parameter_Access
      := New_Parameter ("template_location");
 
@@ -101,7 +112,8 @@ package body Reminder_Text is
         (Supervisor_Phone_Parameter),
       Ada_Lib.Template.Named_Parameter_Class_Access (Manager_Parameter),
       Ada_Lib.Template.Named_Parameter_Class_Access (Signup_Parameter),
-      Ada_Lib.Template.Named_Parameter_Class_Access (Location_Parameter));
+      Ada_Lib.Template.Named_Parameter_Class_Access (Location_Parameter),
+      Ada_Lib.Template.Named_Parameter_Class_Access (Test_Parameter));
 
    function Default_Template return Template is
      ((Subject   => To_Unbounded_String ("Reminder: @_date_@"),
@@ -210,7 +222,8 @@ package body Reminder_Text is
       Supervisor_Phone : String := "";
       Manager_Name     : String := "";
       Signup_Url       : String := "";
-      Template_Location : String := "") return String
+      Template_Location : String := "";
+      Test_Run          : String := "") return String
    is
       Days_Image : constant String :=
         Ada.Strings.Fixed.Trim (Natural'Image (Days_Until), Ada.Strings.Left);
@@ -242,6 +255,7 @@ package body Reminder_Text is
       Template_Parameters.Set (Signup_Parameter.all, 1, Signup_Url);
       Template_Parameters.Set
         (Location_Parameter.all, 1, Template_Location);
+      Template_Parameters.Set (Test_Parameter.all, 1, Test_Run);
 
       return Ada_Lib.Template.Compile.Compile
         (Compiled, Pattern, Schedule_Parameters);

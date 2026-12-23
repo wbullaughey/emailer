@@ -92,6 +92,7 @@ package Reminder_Text is
       Supervisor_Phone : String := "";
       Manager_Name     : String := "";
       Signup_Url       : String := "";
-      Template_Location : String := "") return String;
+      Template_Location : String := "";
+      Test_Run          : String := "") return String;
 
 end Reminder_Text;

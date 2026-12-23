@@ -215,6 +215,21 @@ begin
                                        "", "", "", 0),
                    "[]", "fill template location when built in");
 
+      --  --test reaches a template as @_test_@, whose whole purpose is to
+      --  be the condition of an @@IF@@: "true" on a test run and empty on
+      --  a real one, which is what @@IF@@ reads as true and false.
+      Check_Equal
+        (Reminder_Text.Fill
+           ("@@IF@@ @_test_@ [@_template_location_@]@@END_IF@@",
+            "", "", "", 0, Template_Location => "/x/y.txt",
+            Test_Run => "true"),
+         " [/x/y.txt]", "test line kept on a test run");
+      Check_Equal
+        (Reminder_Text.Fill
+           ("@@IF@@ @_test_@ [@_template_location_@]@@END_IF@@",
+            "", "", "", 0, Template_Location => "/x/y.txt"),
+         "", "test line dropped on a real run");
+
       --  A schedule with no SIGNUP_URL row leaves it empty rather than
       --  failing, as every other parameter that does not apply does.
       Check_Equal (Reminder_Text.Fill ("[@_signup_url_@]", "", "", "", 0),

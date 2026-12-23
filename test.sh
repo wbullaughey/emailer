@@ -24,6 +24,9 @@
 #
 # Given neither, the program runs on the clock, as it does in earnest.
 #
+# Every run made from here is given --test, which tells the templates so:
+# see @_test_@ in the program's own --help.
+#
 # emailer-env.sh is handed the set alone, never an option: it knows which
 # sheet each set is, and all when none is named.
 cd "$(dirname "$0")" || exit 1
@@ -47,5 +50,10 @@ source ./emailer-env.sh "$SCHEDULES" || exit 1
 SENT_LOG=./multi-log.txt
 rm -f "$SENT_LOG"
 
+# --test says in the templates that this is a test, as @_test_@, so a
+# template can keep a line to a test run: the path of the template itself,
+# say. It is passed here rather than typed, because a test run that forgot
+# it would look like the real thing and quietly drop those lines. It does
+# not stop anything being sent; --dry-run is what does that.
 echo TEST_SHEET $TEST_SHEET
-bin/emailer "$TEST_SHEET" --once ${=OPTIONS}
+bin/emailer "$TEST_SHEET" --once --test ${=OPTIONS}

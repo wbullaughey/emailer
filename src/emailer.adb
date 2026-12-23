@@ -270,6 +270,10 @@ procedure Emailer is
            & " DAYS_BEFORE, HOURS_BEFORE and UNASSIGNED_EARLY_DAYS are"
            & " tried, with --date-offset to pick the moment");
       Say ("  --once             check the schedule once, then exit");
+      Say ("  --test             say in the templates that this run is a"
+           & " test, as @_test_@, which is ""true"" with this and empty"
+           & " without it. Sends as usual: it changes nothing but what a"
+           & " template can ask");
       Say ("  --date-offset=N    run as though it were N days from now, to"
            & " try a schedule out against dates that have not come. Negative"
            & " goes back. Everything the program does with a date or a time"
@@ -827,6 +831,12 @@ procedure Emailer is
    --  this says whether the answer is what the run wants.
    function Previewing return Boolean is (Dry_Run and then not Due_Now);
    Once           : Boolean := False;
+   --  --test: this run is a test rather than the real thing. The program
+   --  does nothing differently for it; it is there for the templates, which
+   --  read it as @_test_@ and can keep a line to a test run that way. Kept
+   --  apart from --dry-run, which says not to send at all: a test run does
+   --  send, to the people on the test schedules.
+   Test_Run       : Boolean := False;
    --  --date-offset and --time-offset: what this run is to take the date and
    --  the time to be, as a number of days and a time within the day, either
    --  of them negative to go back. They are for trying a schedule out
@@ -1506,6 +1516,8 @@ procedure Emailer is
                Due_Now := True;
             elsif A = "--once" then
                Once := True;
+            elsif A = "--test" then
+               Test_Run := True;
             elsif Matches (A, "--date-offset") then
                Date_Offset := Whole ("--date-offset",
                                      Value_Of (A, "--date-offset"));
@@ -2133,13 +2145,15 @@ procedure Emailer is
          Short, Job, Description, Time, Template_Prefix,
          To_String (Tab_Supervisor_Name), To_String (Tab_Supervisor),
          To_String (Tab_Supervisor_Phone), To_String (Manager_Name),
-         To_String (Signup_Url), To_String (Pattern.Location));
+         To_String (Signup_Url), To_String (Pattern.Location),
+         (if Test_Run then "true" else ""));
       Body_Text : constant String := Reminder_Text.Fill
         (To_String (Pattern.Body_Text), To_Name, Address, Date_Text, Days, Tab,
          Short, Job, Description, Time, Template_Prefix,
          To_String (Tab_Supervisor_Name), To_String (Tab_Supervisor),
          To_String (Tab_Supervisor_Phone), To_String (Manager_Name),
-         To_String (Signup_Url), To_String (Pattern.Location));
+         To_String (Signup_Url), To_String (Pattern.Location),
+         (if Test_Run then "true" else ""));
 
       --  Print the message for a dry run, indented under its log line.
       procedure Show_Body is
