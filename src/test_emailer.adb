@@ -742,6 +742,49 @@ begin
       Check (not Hours_Due (25 * 60, 24),
              "HOURS_BEFORE 24: an hour earlier than that, not yet");
 
+      --  HOURS_BEFORE 1: the smallest lead that sends anything, and the one
+      --  most likely to be asked for.
+      Check (not Hours_Due (61, 1),
+             "HOURS_BEFORE 1: an hour and a minute off, not yet");
+      Check (Hours_Due (60, 1), "HOURS_BEFORE 1: an hour off, due");
+      Check (Hours_Due (1, 1), "HOURS_BEFORE 1: a minute off, due");
+      Check (Hours_Due (0, 1), "HOURS_BEFORE 1: on the dot, due");
+      Check (not Hours_Due (-1, 1), "HOURS_BEFORE 1: a minute late, over");
+
+      --  The minute the window opens, which is where an off-by-one would
+      --  hide: the checks above leave ten minutes of room around it.
+      Check (not Hours_Due (4 * 60 + 1, 4),
+             "HOURS_BEFORE 4: one minute before the window opens, not yet");
+      Check (not Hours_Due (60 + 1, 1),
+             "HOURS_BEFORE 1: one minute before it opens, not yet");
+      Check (not Hours_Due (24 * 60 + 1, 24),
+             "HOURS_BEFORE 24: one minute before it opens, not yet");
+
+      --  Leads of more than a day, which count back over two midnights: the
+      --  hour and the day both have to come out right, and only the day
+      --  reaches the part of Minutes_Until that does the arithmetic.
+      Check (Hours_Due (36 * 60, 36),
+             "HOURS_BEFORE 36: a day and a half off, due");
+      Check (not Hours_Due (36 * 60 + 1, 36),
+             "HOURS_BEFORE 36: one minute earlier, not yet");
+      Check (Hours_Due (30 * 60, 36),
+             "HOURS_BEFORE 36: well inside it, due");
+      Check (Hours_Due (48 * 60, 48), "HOURS_BEFORE 48: two days off, due");
+      Check (not Hours_Due (48 * 60 + 1, 48),
+             "HOURS_BEFORE 48: one minute earlier, not yet");
+      Check (Hours_Due (47 * 60 + 59, 48),
+             "HOURS_BEFORE 48: one minute inside it, due");
+      Check (Hours_Due (0, 48), "HOURS_BEFORE 48: still due on the dot");
+      Check (not Hours_Due (-1, 48),
+             "HOURS_BEFORE 48: and over a minute after, like any other lead");
+
+      --  A week, the most the Options tab may ask for, which is the lead
+      --  the ceiling in Apply_Option allows and no more.
+      Check (Hours_Due (7 * 24 * 60, 7 * 24),
+             "HOURS_BEFORE 168: a week off, due");
+      Check (not Hours_Due (7 * 24 * 60 + 1, 7 * 24),
+             "HOURS_BEFORE 168: one minute earlier, not yet");
+
       --  A date written without a time has nothing to count back from, so
       --  it can have the days reminder and no other.
       Check (not Hours_Due (60, 4, Timed => False),

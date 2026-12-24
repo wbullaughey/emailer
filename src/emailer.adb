@@ -1052,6 +1052,19 @@ procedure Emailer is
    --  (see Option_Key) and Values are the columns after it. A row with a
    --  blank first value is ignored. Global says whether the row is on the
    --  Scheduler sheet (true) or on a schedule's own sheet (false).
+   --  The longest lead HOURS_BEFORE may ask for. A reminder counted in
+   --  hours is the one sent before the event itself; anything further out is
+   --  what DAYS_BEFORE is for, so a week is already past generous and no
+   --  schedule here asks for more than four hours.
+   --
+   --  The ceiling is here to catch a number typed with extra digits.
+   --  Natural'Value takes one happily, and Hours_Reminder_Due then
+   --  multiplies it by 60: above Integer'Last / 60, that is 35_791_394, the
+   --  multiplication raises Constraint_Error in the middle of a run, where
+   --  the message names neither the row nor the sheet it came from. A bad
+   --  option belongs where every other bad option is caught, at the start.
+   Most_Hours_Before : constant := 7 * 24;
+
    procedure Apply_Option
      (Name : String; Values : Option_Values; Global : Boolean)
    is
@@ -1115,6 +1128,14 @@ procedure Emailer is
                  "HOURS_BEFORE must be a whole number of hours, not """
                  & Value & """";
          end;
+         if Hours_Before > Most_Hours_Before then
+            raise Usage_Error with
+              "HOURS_BEFORE is" & Natural'Image (Hours_Before)
+              & " hours, which is more than the"
+              & Natural'Image (Most_Hours_Before)
+              & " a reminder before the event is for. Days ahead of it is"
+              & " what DAYS_BEFORE sends";
+         end if;
       elsif Name = "RETURN_ADDRESS" then
          Return_Address := To_Unbounded_String (Value);
       elsif Name = "TEMPLATE_FILE" then
