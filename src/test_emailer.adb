@@ -997,6 +997,112 @@ begin
                 "550-first line; 550 second line",
                 "a refusal of several lines");
 
+   --  One batch, two messages, the second one refused. The text is curl's
+   --  own, taken from a run against a server that refused one recipient, so
+   --  the shape is the real one: the login happens once, the connection is
+   --  reused, and curl writes its verdict on a transfer before the next
+   --  transfer's MAIL FROM. The carriage returns are what SMTP leaves on
+   --  the end of a reply and curl prints as it finds them.
+   declare
+      CR    : constant String := (1 => ASCII.CR);
+      Batch : constant String :=
+        "* Connected to smtp.gmail.com (142.251.16.109) port 465" & ASCII.LF
+        & "< 220 smtp.gmail.com ESMTP - gsmtp" & CR & ASCII.LF
+        & "> EHLO m1.eml" & CR & ASCII.LF
+        & "> AUTH PLAIN" & CR & ASCII.LF
+        & "< 334 " & CR & ASCII.LF
+        & "> AHdheW5lLWJ1QHVjd2MtcGEub3JnAHNlY3JldA==" & CR & ASCII.LF
+        & "< 235 2.7.0 Accepted" & CR & ASCII.LF
+        & "> MAIL FROM:<wayne-bu@ucwc-pa.org>" & CR & ASCII.LF
+        & "< 250 2.1.0 OK" & CR & ASCII.LF
+        & "> RCPT TO:<good@example.com>" & CR & ASCII.LF
+        & "< 250 2.1.5 OK" & CR & ASCII.LF
+        & "> DATA" & CR & ASCII.LF
+        & "< 354 Go ahead" & CR & ASCII.LF
+        & "< 250 2.0.0 OK queued" & CR & ASCII.LF
+        & "* Re-using existing connection with host smtp.gmail.com"
+        & ASCII.LF
+        & "> MAIL FROM:<wayne-bu@ucwc-pa.org>" & CR & ASCII.LF
+        & "< 250 2.1.0 OK" & CR & ASCII.LF
+        & "> RCPT TO:<gone@example.com>" & CR & ASCII.LF
+        & "< 550 5.1.1 The email account that you tried to reach does not"
+        & " exist" & CR & ASCII.LF
+        & "* RCPT failed: 550" & ASCII.LF
+        & "curl: (55) RCPT failed: 550" & ASCII.LF;
+   begin
+      Check_Equal (External_Tools.Transfer_Trouble (Batch, 1), "",
+                   "the message that went carries no trouble");
+      Check_Equal
+        (External_Tools.Transfer_Trouble (Batch, 2),
+         "550 5.1.1 The email account that you tried to reach does not"
+         & " exist; curl: (55) RCPT failed: 550",
+         "the message that was refused carries its own refusal");
+
+      --  What this is all for: before, every failure was told everything
+      --  the batch heard, so the one refused message was reported with the
+      --  other's replies beside it, and a batch of two failures said the
+      --  same two things twice.
+      Check (Contains (External_Tools.Server_Trouble (Batch), "550 5.1.1"),
+             "the whole batch's reading still finds the refusal");
+      Check (not Contains (External_Tools.Transfer_Trouble (Batch, 1),
+                           "550"),
+             "and the message that went is not told about it");
+
+      --  Nothing curl sent, here either: the credentials go over the same
+      --  connection as the message that failed.
+      Check (not Contains (External_Tools.Transfer_Trouble (Batch, 2),
+                           "AHdheW5l"),
+             "no credentials in one transfer's trouble");
+      Check (not Contains (External_Tools.Transfer_Trouble (Batch, 2),
+                           "RCPT TO"),
+             "nothing curl sent in one transfer's trouble");
+   end;
+
+   --  A refused login is every message's reason: it happens before the
+   --  first MAIL FROM, so no transfer owns it and all of them are told.
+   declare
+      Refused : constant String :=
+        "< 220 smtp.gmail.com ESMTP - gsmtp" & ASCII.LF
+        & "> AUTH PLAIN" & ASCII.LF
+        & "< 535-5.7.8 Username and Password not accepted" & ASCII.LF
+        & "curl: (67) Login denied" & ASCII.LF;
+   begin
+      for Which in 1 .. 3 loop
+         Check_Equal
+           (External_Tools.Transfer_Trouble (Refused, Which),
+            "535-5.7.8 Username and Password not accepted;"
+            & " curl: (67) Login denied",
+            "a refused login is the reason message" & Natural'Image (Which)
+            & " failed");
+      end loop;
+      Check_Equal (External_Tools.Transfer_Trouble (Refused, 0),
+                   "535-5.7.8 Username and Password not accepted;"
+                   & " curl: (67) Login denied",
+                   "and nought gets the opening exchange too");
+   end;
+
+   --  The opening exchange goes with a transfer's own trouble, not instead
+   --  of it: a temporary refusal of the login and then a refused recipient
+   --  are both the reason, and reading only one of them misleads.
+   Check_Equal
+     (External_Tools.Transfer_Trouble
+        ("< 454 4.7.0 Too many login attempts" & ASCII.LF
+         & "> MAIL FROM:<a@b.c>" & ASCII.LF
+         & "< 550 5.1.1 no such mailbox" & ASCII.LF, 1),
+      "454 4.7.0 Too many login attempts; 550 5.1.1 no such mailbox",
+      "the opening exchange and the transfer's own, in that order");
+
+   Check_Equal (External_Tools.Transfer_Trouble ("", 1), "",
+                "nothing at all to report, per transfer");
+
+   --  The carriage return SMTP ends a reply with is not part of the reply.
+   --  Trim takes off blanks alone, so it has to be named, and left on it
+   --  splits the line it is written into.
+   Check_Equal (External_Tools.Server_Trouble
+                  ("< 550 no such mailbox" & ASCII.CR & ASCII.LF),
+                "550 no such mailbox",
+                "a reply keeps no carriage return");
+
    --  build.sh writes the build time as "YYYY-MM-DD HH:MM zone".
    Check (Ada.Strings.Fixed.Index (Build_Info.Built_At, "-") = 5
           and then Ada.Strings.Fixed.Index (Build_Info.Built_At, ":") > 0,

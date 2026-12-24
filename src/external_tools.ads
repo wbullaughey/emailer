@@ -46,6 +46,27 @@ package External_Tools is
    --  that.
    function Server_Trouble (Curl_Output : String) return String;
 
+   --  The same, for one transfer of a batch: what the far end said about
+   --  that message alone, instead of everything the whole batch heard.
+   --
+   --  Curl_Several asks curl for a verdict on each transfer, but curl writes
+   --  those to its standard output, which is a pipe and so held back in a
+   --  block, while the verbose output goes to its standard error unbuffered.
+   --  The verdicts therefore all arrive at the end, in a heap, and say
+   --  nothing about where in the verbose output each transfer's replies are.
+   --  What does say it is curl's own "> MAIL FROM:", which opens each
+   --  transfer: Transfer 1 is the first of them, 2 the second, and so on in
+   --  the order the transfers were given to curl.
+   --
+   --  The opening exchange, before the first MAIL FROM, belongs to no one
+   --  transfer and is returned with every one of them: connecting and
+   --  logging in are what the whole batch depends on, so a refused password
+   --  is the reason every message in it failed. Transfer 0, or a number the
+   --  output does not reach -- the login failed, so the transfer never got
+   --  as far as MAIL FROM -- returns that opening alone.
+   function Transfer_Trouble (Curl_Output : String;
+                              Transfer    : Natural) return String;
+
    --  Percent-encode everything except RFC 3986 unreserved characters.
    function Percent_Encode (Value : String) return String;
 

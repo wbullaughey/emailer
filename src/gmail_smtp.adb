@@ -277,6 +277,17 @@ package body Gmail_Smtp is
    procedure Send_Held is
       use External_Tools;
       Config : Unbounded_String;
+
+      --  Which transfer of this batch each message is, counting from one in
+      --  the order they go into the config, which is the order curl runs
+      --  them in. Nought for a message that is not in this batch at all,
+      --  because an earlier call has already tried it. Curl's verbose
+      --  output is the only place that says which reply belongs to which
+      --  message, and it says it by position, so the position is what has
+      --  to be kept.
+      Mine   : array (Queue.First_Index .. Queue.Last_Index) of Natural :=
+        (others => 0);
+      Theirs : Natural := 0;   --  how many are in the config so far
    begin
       if Queue.Is_Empty then
          return;
@@ -293,6 +304,8 @@ package body Gmail_Smtp is
                goto Continue;
             end if;
             This.Tried := True;
+            Theirs := Theirs + 1;
+            Mine (I) := Theirs;
             if Config /= Null_Unbounded_String then
                --  Starts another transfer, and only once there is one to
                --  follow: leading with this would describe a transfer with
@@ -312,7 +325,6 @@ package body Gmail_Smtp is
 
       declare
          Report : constant String := Curl_Several (To_String (Config));
-         Said   : constant String := Server_Trouble (Report);
 
          --  What curl said about message I, between its marker and the "]]"
          --  that closes it: the exit code, the last reply from the server,
@@ -340,6 +352,13 @@ package body Gmail_Smtp is
             declare
                This : Waiting renames Queue (I);
                Told : constant String := Answer (I);
+
+               --  What the far end said about this message, and not about
+               --  the others that went over the same connection. Said the
+               --  whole batch's troubles once, which told whoever read the
+               --  failure that their message was refused for a reason that
+               --  was somebody else's.
+               Said : constant String := Transfer_Trouble (Report, Mine (I));
             begin
                if This.Went
                  or else This.Why_Not /= Null_Unbounded_String
