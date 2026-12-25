@@ -326,8 +326,15 @@ procedure Emailer is
            & " to a blank line) from standard input, send it once to everyone"
            & " on the chosen schedules' tabs, then exit. The message is saved"
            & " in " & Tell_File);
+      Say ("  --tell=NAME        as --tell, but tell only the schedule whose"
+           & " Name on the Schedules tab is NAME, asking nothing. The name is"
+           & " matched whatever its case, and must be the whole of it. Giving"
+           & " a name no schedule carries is refused, with the names that are"
+           & " there");
       Say ("  --tell-redo        as --tell, but send the message saved in "
            & Tell_File & " instead of reading one; not with --tell");
+      Say ("  --tell-redo=NAME   as --tell=NAME, but send the message saved"
+           & " in " & Tell_File & " instead of reading one");
       Say ("  -h, --help         show this help, then exit");
       Say ("");
       Say ("environment:");
@@ -926,6 +933,14 @@ procedure Emailer is
    --  comes from, so only one of them may be given.
    Tell           : Boolean := False;
    Tell_Redo      : Boolean := False;
+   --  --tell=NAME and --tell-redo=NAME: the one schedule to tell, by its
+   --  Name on the Schedules tab. Empty when either was given on its own,
+   --  which asks instead. One field serves both, the two options differing
+   --  in where the message comes from and not in who is told. The
+   --  name cannot be checked while the command line is read, the schedules
+   --  not having been fetched yet, so it is kept as it was written and
+   --  looked up once they are known.
+   Tell_Schedule  : Unbounded_String;
    --  --roll-only: move the dates on and send nothing at all, the command
    --  line's answer to the spreadsheet's own "Roll dates now".
    Roll_Only      : Boolean := False;
@@ -1529,6 +1544,20 @@ procedure Emailer is
          return Argument (Argument'First + Name'Length + 1 .. Argument'Last);
       end Value_Of;
 
+      --  The schedule named by --tell=NAME or --tell-redo=NAME. Both are
+      --  read the same way and into the same place: which schedule is told
+      --  has nothing to do with where the message was read from.
+      procedure Named_Schedule (Argument, Name : String) is
+      begin
+         Tell_Schedule :=
+           To_Unbounded_String (Trim (Value_Of (Argument, Name)));
+         if Tell_Schedule = Null_Unbounded_String then
+            raise Usage_Error with
+              Name & "= needs a schedule's name after it, or give " & Name
+              & " on its own to be asked which schedules to tell";
+         end if;
+      end Named_Schedule;
+
       --  A whole number, with a sign of its own or without.
       function Whole (Name, Text : String) return Integer is
          Digits_From : constant Natural :=
@@ -1715,8 +1744,14 @@ procedure Emailer is
                Once := True;
             elsif A = "--tell" then
                Tell := True;
+            elsif Matches (A, "--tell") then
+               Tell := True;
+               Named_Schedule (A, "--tell");
             elsif A = "--tell-redo" then
                Tell_Redo := True;
+            elsif Matches (A, "--tell-redo") then
+               Tell_Redo := True;
+               Named_Schedule (A, "--tell-redo");
             elsif A = "-h" or else A = "--help" then
                raise Help_Wanted;
             elsif A'Length > 1 and then A (A'First) = '-' then
@@ -6157,7 +6192,43 @@ begin
          Chosen  : array (1 .. Natural (Schedules.Length)) of Boolean :=
            (others => True);
       begin
-         if not Ask ("Send to all schedules?", Default => True) then
+         if Tell_Schedule /= Null_Unbounded_String then
+            --  Named on the command line, so nothing is asked: a run told
+            --  which schedule to tell has said which, and asking again
+            --  would stop a run that nobody is sitting at.
+            declare
+               Wanted : constant String :=
+                 Ada.Characters.Handling.To_Lower (To_String (Tell_Schedule));
+               Found  : Natural := 0;
+               Listed : Unbounded_String;
+            begin
+               for I in Chosen'Range loop
+                  Chosen (I) := Ada.Characters.Handling.To_Lower
+                    (Trim (To_String (Schedules (I).Name))) = Wanted;
+                  if Chosen (I) then
+                     Found := Found + 1;
+                  end if;
+                  if Listed /= Null_Unbounded_String then
+                     Append (Listed, ", ");
+                  end if;
+                  Append (Listed, Trim (To_String (Schedules (I).Name)));
+               end loop;
+
+               if Found = 0 then
+                  raise Usage_Error with
+                    "no schedule is named " & To_String (Tell_Schedule)
+                    & ". The Scheduler sheet lists " & To_String (Listed);
+               end if;
+
+               --  More than one only when two rows of the Schedules tab
+               --  carry the same Name, in which case every one of them is
+               --  what the name asked for.
+               Log ((if Tell_Redo then "--tell-redo=" else "--tell=")
+                    & To_String (Tell_Schedule) & " tells"
+                    & Natural'Image (Found)
+                    & (if Found = 1 then " schedule" else " schedules"));
+            end;
+         elsif not Ask ("Send to all schedules?", Default => True) then
             for I in Chosen'Range loop
                Chosen (I) := Ask
                  ("Send to " & To_String (Schedules (I).Name) & "?",
