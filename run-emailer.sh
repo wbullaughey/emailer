@@ -26,4 +26,21 @@ for argument in "$@"; do
    fi
 done
 
-bin/emailer "$PRODUCTION_SHEET" "$@"
+# --log keeps a copy of every message sent. Whatever starts this script, it
+# drives the real congregation's schedules, so that record belongs with the
+# daemon's own files and not in whichever directory somebody happened to be
+# in: a bare --log here is passed on as --log=~/.emailer. Said by name
+# rather than by setting EMAILER_DAEMON, which would move the sent log there
+# too -- and a run by hand writing the daemon's sent log could tell it a
+# reminder had gone out when it had not. --log=DIR given outright is left
+# alone, for a run that wants its own copy somewhere else.
+ARGUMENTS=()
+for argument in "$@"; do
+   if [ "$argument" = "--log" ]; then
+      ARGUMENTS+=("--log=$HOME/.emailer")
+   else
+      ARGUMENTS+=("$argument")
+   fi
+done
+
+bin/emailer "$PRODUCTION_SHEET" "${ARGUMENTS[@]}"

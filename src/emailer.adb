@@ -81,13 +81,27 @@ procedure Emailer is
      Where_To_Write (Emailer_Dir & "/tell-message.txt");
 
    --  Where --log writes what was sent: the emails in a page of their own
-   --  and the texts in a file of lines. Both follow the same rule as every other file the
-   --  program writes, so a run by hand fills the ones in the directory it
-   --  was started from and leaves the daemon's alone.
-   Message_Log_File : constant String :=
-     Where_To_Write (Emailer_Dir & "/message.html");
-   Text_Log_File    : constant String :=
-     Where_To_Write (Emailer_Dir & "/text.log");
+   --  and the texts in a file of lines.
+   --
+   --  Plain --log follows the same rule as every other file the program
+   --  writes, so a run by hand fills the ones in the directory it was
+   --  started from and leaves the daemon's alone. --log=DIR names the
+   --  directory outright, for a run that is not the daemon but whose
+   --  record belongs with the daemon's: run-emailer.sh drives the real
+   --  schedules whoever starts it, so what it sends belongs in the one
+   --  file. It asks for ~/.emailer by name rather than claiming to be the
+   --  daemon, which would move the sent log there too and let a run by
+   --  hand tell the daemon a reminder had gone out when it had not.
+   Log_Dir : Unbounded_String;
+
+   function Message_Log_File return String is
+     (if Log_Dir = Null_Unbounded_String
+      then Where_To_Write (Emailer_Dir & "/message.html")
+      else To_String (Log_Dir) & "/message.html");
+   function Text_Log_File return String is
+     (if Log_Dir = Null_Unbounded_String
+      then Where_To_Write (Emailer_Dir & "/text.log")
+      else To_String (Log_Dir) & "/text.log");
 
    procedure Usage is
       procedure Say (Line : String) is
@@ -883,8 +897,9 @@ procedure Emailer is
    Test_Run       : Boolean := False;
    --  --log: keep a copy of every message that goes out, the emails in
    --  message.html -- a page, because a reminder is HTML and a browser
-   --  shows it as the reader saw it -- and the texts in text.log. It records what was sent, so
-   --  a dry run, which sends nothing, writes nothing. Not the Options
+   --  shows it as the reader saw it -- and the texts in text.log. It
+   --  records what was sent, so a dry run, which sends nothing, writes
+   --  nothing. --log=DIR puts the two in DIR instead. Not the Options
    --  tab's LOG row, which places the console log of what the program did.
    Log_Messages   : Boolean := False;
    --  --date-offset and --time-offset: what this run is to take the date and
@@ -1597,6 +1612,15 @@ procedure Emailer is
                Test_Run := True;
             elsif A = "--log" then
                Log_Messages := True;
+            elsif Matches (A, "--log") then
+               Log_Messages := True;
+               Log_Dir := To_Unbounded_String
+                            (Expand_Home (Value_Of (A, "--log")));
+               if Log_Dir = Null_Unbounded_String then
+                  raise Usage_Error with
+                    "--log= needs a directory after it, or give --log on"
+                    & " its own to write beside the other files";
+               end if;
             elsif Matches (A, "--date-offset") then
                Date_Offset := Whole ("--date-offset",
                                      Value_Of (A, "--date-offset"));
