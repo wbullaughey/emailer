@@ -50,6 +50,14 @@ source ./emailer-env.sh "$SCHEDULES" || exit 1
 SENT_LOG=./multi-log.txt
 rm -f "$SENT_LOG"
 
+# What --log writes, cleared for the same reason: each run is to be read on
+# its own, and a page added to run after run buries the one just sent under
+# the ones before it. They are only written when --log is given, and rm -f
+# on a file that is not there says nothing. Same rule about ~/.emailer: these
+# are the copies in the directory the program is started from, not the
+# daemon's.
+rm -f ./message.html ./text.log
+
 # --test says in the templates that this is a test, as @_test_@, so a
 # template can keep a line to a test run: the path of the template itself,
 # say. It is passed here rather than typed, because a test run that forgot
