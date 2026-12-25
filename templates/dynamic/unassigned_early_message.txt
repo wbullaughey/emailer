@@ -4,7 +4,7 @@ Hi @_name_@,
 
 No one has signed up yet for @_tab_@ on @_date_@.
 
-Please sign up on the schedule.
+Please sign up on the <a href="@_signup_url_@" target="Schedule">Schedule</a>.
 
 Thanks much,
 @_supervisor.name_@
