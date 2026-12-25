@@ -38,6 +38,18 @@
            by hand cannot disturb the daemon's record of what has been sent. -->
       <key>EMAILER_DAEMON</key>
       <string>1</string>
+      <!-- Options for a run given none on its command line, which is every
+           run launchd starts: this plist passes run-emailer.sh no arguments
+           at all. --log keeps a copy of every message sent, the emails in
+           message.html and the texts in text.log. Bare, not --log=DIR: with
+           EMAILER_DAEMON set above the program already writes them beside
+           its other files in ~/.emailer, and run-emailer.sh spells the
+           directory out in any case, so this follows HOME rather than
+           naming a path that would have to be kept in step with it.
+           Nothing trims either file, so both grow for as long as the
+           daemon runs. -->
+      <key>EMAILER_OPTIONS</key>
+      <string>--log</string>
    </dict>
    <key>RunAtLoad</key>
    <true/>

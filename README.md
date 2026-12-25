@@ -416,13 +416,23 @@ never appear in `ps`.
 
 The program runs as a launch daemon, so it starts at boot with nobody logged
 in and restarts if it stops. `install-daemon.sh` fills the `@EMAILER_*@`
-placeholders in `local.emailer.daemon.plist.in` with this repo's own location,
-your home and your user name, so it works unchanged wherever the repo is
-checked out. Install it once (it asks for your password):
+placeholders in `local.emailer.daemon.plist.in` with this repo's own location
+and your home, so it works unchanged wherever the repo is checked out. It runs
+as `root`, which the template says outright. Install it once (it asks for your
+password):
 
 ```
 ./install-daemon.sh
 ```
+
+The template sets `EMAILER_OPTIONS` to `--log`, so the daemon keeps a copy of
+every message it sends in `~/.emailer/message.html` and `~/.emailer/text.log`.
+launchd passes `run-emailer.sh` no arguments at all, so that variable is the
+only way to give the daemon an option; anything else wanted there goes in the
+same string, separated by blanks. Nothing trims either file, so both grow for
+as long as the daemon runs. Changing it means editing the template and running
+`install-daemon.sh` again, since `restart-emailer.sh` restarts the job from the
+definition launchd already holds and does not re-read the plist.
 
 After changing the program, a template or `run-emailer.sh`:
 
