@@ -39,12 +39,54 @@ package body Message_Log is
       return To_String (Result);
    end Indented;
 
+   --  A word of the message written where markup is read: the three
+   --  characters that would otherwise be taken as markup, named instead.
+   --  The body is never put through this, because the markup in it is what
+   --  the reader is meant to see.
+   function Escaped (Text : String) return String is
+      Result : Unbounded_String;
+   begin
+      for C of Text loop
+         case C is
+            when '&' => Append (Result, "&amp;");
+            when '<' => Append (Result, "&lt;");
+            when '>' => Append (Result, "&gt;");
+            when others => Append (Result, C);
+         end case;
+      end loop;
+      return To_String (Result);
+   end Escaped;
+
+   --  No <html>, <head> or <body>, and no closing tags for them: HTML5 says
+   --  they may be left out, and leaving them out is what lets a run add to
+   --  a page an earlier run started. A browser reads the result as one
+   --  document either way.
+   function Opening return String is
+     ("<!DOCTYPE html>" & LF
+      & "<meta charset=""utf-8"">" & LF
+      & "<title>Messages the emailer sent</title>" & LF
+      & "<style>" & LF
+      & "  body { font: 15px/1.5 -apple-system, ""Helvetica Neue"", Arial,"
+      & " sans-serif;" & LF
+      & "         margin: 2em auto; max-width: 44em; padding: 0 1em;"
+      & " color: #111; }" & LF
+      & "  article { border-top: 1px solid #ccc; padding: 1.2em 0; }" & LF
+      & "  article:first-of-type { border-top: 0; }" & LF
+      & "  .when { font: 12px/1 ui-monospace, Menlo, monospace;"
+      & " color: #666; }" & LF
+      & "  .to { font-weight: 600; }" & LF
+      & "  .subject { font-size: 1em; margin: .35em 0 .8em; }" & LF
+      & "  .body { white-space: pre-wrap; }" & LF
+      & "</style>" & LF & LF);
+
    function Email_Entry (Stamp : String; Address : String; Subject : String;
                          Body_Text : String) return String is
-     (Stamp & " to " & Address & LF
-      & Indented ("Subject: " & Subject)
-      & Indented (Body_Text)
-      & LF);
+     ("<article>" & LF
+      & "<p class=""when"">" & Stamp & "</p>" & LF
+      & "<p class=""to"">To: " & Escaped (Address) & "</p>" & LF
+      & "<h2 class=""subject"">" & Escaped (Subject) & "</h2>" & LF
+      & "<div class=""body"">" & Body_Text & "</div>" & LF
+      & "</article>" & LF & LF);
 
    function Text_Entry (Stamp : String; Number : String;
                         Body_Text : String) return String is
@@ -54,13 +96,16 @@ package body Message_Log is
    --  on a file that does not exist raises Name_Error, which is not an
    --  error here: the first run with --log is the one that makes the file.
    procedure Open_For_Adding (File : in out Ada.Text_IO.File_Type;
-                              Path : String) is
+                              Path : String;
+                              Made : out Boolean) is
    begin
+      Made := False;
       begin
          Ada.Text_IO.Open (File, Ada.Text_IO.Append_File, Path);
       exception
          when Ada.Text_IO.Name_Error =>
             Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Path);
+            Made := True;
       end;
    exception
       when E : others =>
@@ -69,10 +114,16 @@ package body Message_Log is
    end Open_For_Adding;
 
    procedure Keep (Email_Path : String; Text_Path : String) is
+      New_Page : Boolean;
+      New_File : Boolean;
    begin
-      Open_For_Adding (Emails, Email_Path);
+      Open_For_Adding (Emails, Email_Path, New_Page);
+      if New_Page then
+         Ada.Text_IO.Put (Emails, Opening);
+         Ada.Text_IO.Flush (Emails);
+      end if;
       begin
-         Open_For_Adding (Texts, Text_Path);
+         Open_For_Adding (Texts, Text_Path, New_File);
       exception
          when others =>
             --  The first one opened, so close it again rather than leave a

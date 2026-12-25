@@ -15,7 +15,7 @@ emailer
 test_emailer
 
 # Written by --log: a copy of every message sent
-message.log
+message.html
 text.log
 
 # Written by build.sh on every build

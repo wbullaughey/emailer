@@ -80,12 +80,12 @@ procedure Emailer is
    Tell_File   : constant String :=
      Where_To_Write (Emailer_Dir & "/tell-message.txt");
 
-   --  Where --log writes what was sent: the emails in one file and the
-   --  texts in the other. Both follow the same rule as every other file the
+   --  Where --log writes what was sent: the emails in a page of their own
+   --  and the texts in a file of lines. Both follow the same rule as every other file the
    --  program writes, so a run by hand fills the ones in the directory it
    --  was started from and leaves the daemon's alone.
    Message_Log_File : constant String :=
-     Where_To_Write (Emailer_Dir & "/message.log");
+     Where_To_Write (Emailer_Dir & "/message.html");
    Text_Log_File    : constant String :=
      Where_To_Write (Emailer_Dir & "/text.log");
 
@@ -285,8 +285,9 @@ procedure Emailer is
            & " without it. Sends as usual: it changes nothing but what a"
            & " template can ask");
       Say ("  --log              keep a copy of every message sent: the"
-           & " emails in " & Message_Log_File & ", with the time, the"
-           & " address, the subject and the body, and the texts in "
+           & " emails in " & Message_Log_File & ", a page to open in a"
+           & " browser, with the time, the address, the subject and the"
+           & " body as it was sent, links and all, and the texts in "
            & Text_Log_File & ", with the time, the number and the body."
            & " Both are added to, run after run. A message is written once"
            & " it has gone, so one the server refused is not there, and a"
@@ -881,7 +882,8 @@ procedure Emailer is
    --  send, to the people on the test schedules.
    Test_Run       : Boolean := False;
    --  --log: keep a copy of every message that goes out, the emails in
-   --  message.log and the texts in text.log. It records what was sent, so
+   --  message.html -- a page, because a reminder is HTML and a browser
+   --  shows it as the reader saw it -- and the texts in text.log. It records what was sent, so
    --  a dry run, which sends nothing, writes nothing. Not the Options
    --  tab's LOG row, which places the console log of what the program did.
    Log_Messages   : Boolean := False;

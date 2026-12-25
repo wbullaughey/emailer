@@ -1139,61 +1139,89 @@ begin
    Check_Equal (External_Tools.Transfer_Trouble ("", 1), "",
                 "nothing at all to report, per transfer");
 
-   --  --log writes what was sent. An entry opens with the time at the
-   --  start of the line and indents everything else by two spaces, so a
-   --  body line can never be read as the start of another entry -- which
-   --  matters because the bodies are written by hand in the templates and
-   --  the emails are HTML.
+   --  --log writes what was sent. The emails go in a page, because that is
+   --  what a reminder is: it carries <a href="..."> and is sent as
+   --  text/html, so the file is worth nothing if a browser shows the markup
+   --  instead of the link.
    declare
       Stamp : constant String := "2026-12-25 07:12:03";
       Email : constant String :=
         Message_Log.Email_Entry
           (Stamp, "wayne-bu@ucwc-pa.org", "Camera for Wednesday",
            "Hi B," & ASCII.LF & ASCII.LF
-           & "You are down for Camera." & ASCII.LF);
-      Text  : constant String :=
-        Message_Log.Text_Entry
-          (Stamp, "+14846787757",
-           "You are down for Camera on Wednesday." & ASCII.LF);
+           & "Your <a href=""https://example.com/s"" target=""Schedule"">"
+           & "Schedule</a>." & ASCII.LF);
    begin
       Check_Equal
         (Email,
-         "2026-12-25 07:12:03 to wayne-bu@ucwc-pa.org" & ASCII.LF
-         & "  Subject: Camera for Wednesday" & ASCII.LF
-         & "  Hi B," & ASCII.LF
-         & "  " & ASCII.LF
-         & "  You are down for Camera." & ASCII.LF
-         & ASCII.LF,
-         "an email entry: time, address, subject and body");
-      Check_Equal
-        (Text,
-         "2026-12-25 07:12:03 to +14846787757" & ASCII.LF
-         & "  You are down for Camera on Wednesday." & ASCII.LF
-         & ASCII.LF,
-         "a text entry: time, number and body");
+         "<article>" & ASCII.LF
+         & "<p class=""when"">2026-12-25 07:12:03</p>" & ASCII.LF
+         & "<p class=""to"">To: wayne-bu@ucwc-pa.org</p>" & ASCII.LF
+         & "<h2 class=""subject"">Camera for Wednesday</h2>" & ASCII.LF
+         & "<div class=""body"">Hi B," & ASCII.LF & ASCII.LF
+         & "Your <a href=""https://example.com/s"" target=""Schedule"">"
+         & "Schedule</a>." & ASCII.LF & "</div>" & ASCII.LF
+         & "</article>" & ASCII.LF & ASCII.LF,
+         "an email entry: one article, with the body as it was sent");
 
-      --  The point of the indent.
-      Check (not Contains (Email, ASCII.LF & "2026"),
-             "no line of a body can open an entry");
-      Check_Equal
-        (Message_Log.Email_Entry (Stamp, "a@b.c", "s",
-                                  "2026-12-25 07:12:03 to someone@else"),
-         "2026-12-25 07:12:03 to a@b.c" & ASCII.LF
-         & "  Subject: s" & ASCII.LF
-         & "  2026-12-25 07:12:03 to someone@else" & ASCII.LF
-         & ASCII.LF,
-         "a body that reads like an entry is still only a body");
+      --  The link goes in whole. Escaping the body would show the markup
+      --  and hide the link, which is the one thing this file is for.
+      Check (Contains (Email, "<a href=""https://example.com/s"""),
+             "the anchor in a body is left as markup");
+      Check (not Contains (Email, "&lt;a href"),
+             "the body is not escaped");
 
-      --  A body with no closing newline reads the same as one with it, and
-      --  neither leaves a stray indented empty line before the blank one.
-      Check_Equal (Message_Log.Text_Entry (Stamp, "+1", "one line"),
-                   Message_Log.Text_Entry (Stamp, "+1",
-                                           "one line" & ASCII.LF),
-                   "a closing newline makes no difference");
-      Check_Equal (Message_Log.Text_Entry (Stamp, "+1", ""),
-                   "2026-12-25 07:12:03 to +1" & ASCII.LF & ASCII.LF,
-                   "a text with no body at all");
+      --  The newlines a template wrote are the line breaks shown: the body
+      --  block is styled white-space: pre-wrap, so nothing puts <br> in.
+      Check (not Contains (Email, "<br>"),
+             "no line breaks are written into the body");
+      Check (Contains (Message_Log.Opening, "white-space: pre-wrap"),
+             "the page says to keep the newlines");
    end;
+
+   --  The address and the subject are words, not markup, so they are
+   --  escaped: a subject with an ampersand or an angle bracket in it would
+   --  otherwise close or open a tag of its own.
+   Check_Equal
+     (Message_Log.Email_Entry
+        ("2026-12-25 07:12:03", "a<b>@c.d", "Cards & carts <at once>", ""),
+      "<article>" & ASCII.LF
+      & "<p class=""when"">2026-12-25 07:12:03</p>" & ASCII.LF
+      & "<p class=""to"">To: a&lt;b&gt;@c.d</p>" & ASCII.LF
+      & "<h2 class=""subject"">Cards &amp; carts &lt;at once&gt;</h2>"
+      & ASCII.LF
+      & "<div class=""body""></div>" & ASCII.LF
+      & "</article>" & ASCII.LF & ASCII.LF,
+      "the address and the subject are escaped, the body is not");
+
+   --  The page opens once and is never closed off: HTML5 lets </body> and
+   --  </html> be left out, and left out is what lets a later run add to it.
+   Check (Message_Log.Opening (Message_Log.Opening'First .. 15)
+            = "<!DOCTYPE html>",
+          "the page opens with a doctype");
+   Check (not Contains (Message_Log.Opening, "</body>"),
+          "and is not closed off, so a run can add to it");
+
+   --  A text is still a plain line, indented so that no line of a message
+   --  can be read as the start of another entry.
+   Check_Equal
+     (Message_Log.Text_Entry
+        ("2026-12-25 07:12:03", "+14846787757",
+         "You are down for Camera on Wednesday." & ASCII.LF),
+      "2026-12-25 07:12:03 to +14846787757" & ASCII.LF
+      & "  You are down for Camera on Wednesday." & ASCII.LF & ASCII.LF,
+      "a text entry: time, number and body");
+   Check_Equal
+     (Message_Log.Text_Entry ("2026-12-25 07:12:03", "+1",
+                              "2026-12-25 07:12:03 to someone@else"),
+      "2026-12-25 07:12:03 to +1" & ASCII.LF
+      & "  2026-12-25 07:12:03 to someone@else" & ASCII.LF & ASCII.LF,
+      "a text body that reads like an entry is still only a body");
+   Check_Equal (Message_Log.Text_Entry ("2026-12-25 07:12:03", "+1",
+                                        "one line"),
+                Message_Log.Text_Entry ("2026-12-25 07:12:03", "+1",
+                                        "one line" & ASCII.LF),
+                "a closing newline makes no difference");
 
    --  The carriage return SMTP ends a reply with is not part of the reply.
    --  Trim takes off blanks alone, so it has to be named, and left on it
