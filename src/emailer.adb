@@ -6101,6 +6101,15 @@ begin
    loop
       for Each of Schedules loop
          Check (Each);
+
+         --  Whatever this schedule held back, written before the next one
+         --  starts. Add_Email keeps its line back in case a text follows,
+         --  so that both take one line; until Write_Held runs, that line
+         --  is in memory and nowhere else, and a run that stops there has
+         --  sent a reminder it has no record of sending. Each schedule
+         --  settles its own account rather than leaving it to the end of
+         --  the cycle. Nothing held is nothing written.
+         Sent.Write_Held;
       end loop;
       Log_Prefix := Null_Unbounded_String;
       if not Roll_Only then
