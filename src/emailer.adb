@@ -20,6 +20,7 @@ with Ada.Command_Line;
 with Ada.Containers.Indefinite_Ordered_Maps;
 with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Containers.Ordered_Sets;
+with Ada.Containers.Indefinite_Vectors;
 with Ada.Containers.Vectors;
 with Ada.Directories;
 with Ada.Environment_Variables;
@@ -330,6 +331,13 @@ procedure Emailer is
       Say ("  -h, --help         show this help, then exit");
       Say ("");
       Say ("environment:");
+      Say ("  EMAILER_OPTIONS                 options for a run given none"
+           & " on the command line, separated by blanks, such as --log"
+           & " --once. A daemon is started with no arguments, so this is"
+           & " the only way to tell one anything. Any option typed on the"
+           & " command line puts the whole of it aside; the Scheduler URL"
+           & " does not, naming the sheet being no part of how the run"
+           & " behaves");
       Say ("  GOOGLE_APPLICATION_CREDENTIALS  service account JSON key file");
       Say ("  GMAIL_APP_PASSWORD              app password for"
            & " RETURN_ADDRESS");
@@ -1593,6 +1601,21 @@ procedure Emailer is
             raise Usage_Error with Name & ": " & Text & " is too long a time";
       end Span;
 
+      --  Everything to be read as an argument, the command line first.
+      package Words is new
+        Ada.Containers.Indefinite_Vectors (Positive, String);
+      Arguments : Words.Vector;
+
+      --  Where the environment's words start in that list, so that what
+      --  goes wrong in one can be told from what goes wrong in the other.
+      --  Zero when none were taken.
+      From_Env  : Natural := 0;
+
+      --  Whether the command line asked for anything itself. The Scheduler
+      --  URL is not an option and does not count: naming the sheet is not
+      --  saying how the run should behave.
+      Asked     : Boolean := False;
+
    begin
       --  The command line carries only how this run behaves and the one
       --  argument naming the Scheduler sheet. The program-wide settings are
@@ -1601,6 +1624,61 @@ procedure Emailer is
       for I in 1 .. Ada.Command_Line.Argument_Count loop
          declare
             A : constant String := Ada.Command_Line.Argument (I);
+         begin
+            Arguments.Append (A);
+            if A'Length > 1 and then A (A'First) = '-' then
+               Asked := True;
+            end if;
+         end;
+      end loop;
+
+      --  EMAILER_OPTIONS says what to do when nothing on the command line
+      --  does: a daemon started by launchd is given no arguments at all, so
+      --  this is the only way to tell that run anything. An option typed on
+      --  the command line puts the whole of it aside rather than adding to
+      --  it, so that what was typed is what happens and a setting left in
+      --  the environment cannot quietly join in. The words are separated by
+      --  blanks and nothing else: no quoting, and so no option whose value
+      --  holds a blank.
+      if not Asked then
+         declare
+            Setting : constant String :=
+              Ada.Environment_Variables.Value ("EMAILER_OPTIONS", "");
+            First   : Natural := 0;
+
+            procedure Take_Word (Word : String) is
+            begin
+               if Word (Word'First) /= '-' then
+                  raise Usage_Error with
+                    "EMAILER_OPTIONS holds options only, not " & Word
+                    & ": the Scheduler sheet is named on the command line";
+               end if;
+               if From_Env = 0 then
+                  From_Env := Arguments.Last_Index + 1;
+               end if;
+               Arguments.Append (Word);
+            end Take_Word;
+
+         begin
+            for I in Setting'First .. Setting'Last + 1 loop
+               if I > Setting'Last
+                 or else Setting (I) = ' '
+                 or else Setting (I) = ASCII.HT
+               then
+                  if First /= 0 then
+                     Take_Word (Setting (First .. I - 1));
+                     First := 0;
+                  end if;
+               elsif First = 0 then
+                  First := I;
+               end if;
+            end loop;
+         end;
+      end if;
+
+      for I in Arguments.First_Index .. Arguments.Last_Index loop
+         declare
+            A : constant String := Arguments (I);
          begin
             if A = "--dry-run" then
                Dry_Run := True;
@@ -1649,8 +1727,22 @@ procedure Emailer is
                Count := Count + 1;
                Scheduler_Url := To_Unbounded_String (A);
             end if;
+         exception
+            when E : Usage_Error =>
+               if From_Env /= 0 and then I >= From_Env then
+                  raise Usage_Error with
+                    "EMAILER_OPTIONS: " & Exception_Message (E);
+               end if;
+               raise;
          end;
       end loop;
+
+      if From_Env /= 0 then
+         --  Said out loud: a run behaving unlike the command line it was
+         --  given should say where the rest of its instructions came from.
+         Log ("took its options from EMAILER_OPTIONS: "
+              & Ada.Environment_Variables.Value ("EMAILER_OPTIONS", ""));
+      end if;
 
       if Count < 1 then
          raise Usage_Error with "expected the Scheduler spreadsheet URL";

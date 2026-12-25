@@ -17,8 +17,10 @@ EMAILER_NO_ACCESS_CHECK=1 source ./emailer-env.sh all || exit 1
 
 # --test belongs to test.sh. This script drives the real congregation's
 # schedules, so a run from here is never a test, whoever asks: the marker
-# would reach the people on them.
-for argument in "$@"; do
+# would reach the people on them. EMAILER_OPTIONS is read here too, because
+# the program takes its options from there when the command line gives none,
+# and a refusal that only read the command line would be no refusal at all.
+for argument in "$@" ${=EMAILER_OPTIONS}; do
    if [ "$argument" = "--test" ]; then
       echo "run-emailer.sh: --test is for test.sh; this sends to the real" \
            "schedules" >&2
@@ -42,5 +44,20 @@ for argument in "$@"; do
       ARGUMENTS+=("$argument")
    fi
 done
+
+# The same for a bare --log left in EMAILER_OPTIONS, which the program reads
+# when the command line gives it nothing: the record belongs in the same
+# place whichever of the two asked for it.
+if [ -n "$EMAILER_OPTIONS" ]; then
+   SETTING=()
+   for argument in ${=EMAILER_OPTIONS}; do
+      if [ "$argument" = "--log" ]; then
+         SETTING+=("--log=$HOME/.emailer")
+      else
+         SETTING+=("$argument")
+      fi
+   done
+   export EMAILER_OPTIONS="${SETTING[*]}"
+fi
 
 bin/emailer "$PRODUCTION_SHEET" "${ARGUMENTS[@]}"
