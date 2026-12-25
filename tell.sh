@@ -47,11 +47,17 @@ done
 # taken as production would tell all of them something nobody meant to send.
 # emailer-env.sh says which test sets it knows; production is this script's
 # own, so it is named here when a word is turned down.
+REAL=
 case "$SHEET" in
    production)
       source ./emailer-env.sh all || exit 1
       URL=$PRODUCTION_SHEET
       WHICH="the production Scheduler"
+      # The program refuses a run that is not the daemon against a sheet
+      # whose Options tab says PRODUCTION. Telling the congregation by hand
+      # is what this script is for, and asking for production by its whole
+      # word above is the saying-so the guard wants, so it is passed on.
+      REAL=--production
       ;;
    *)
       if ! source ./emailer-env.sh "$SHEET"; then
@@ -79,4 +85,4 @@ if [ "$MODE" = --tell ] && [ -s tell-message.txt ]; then
 fi
 
 echo "tell.sh: $MODE on $WHICH; the message is kept in tell-message.txt" >&2
-bin/emailer "$URL" $MODE ${=OPTIONS}
+bin/emailer "$URL" $MODE $REAL ${=OPTIONS}

@@ -335,6 +335,10 @@ procedure Emailer is
            & Tell_File & " instead of reading one; not with --tell");
       Say ("  --tell-redo=NAME   as --tell=NAME, but send the message saved"
            & " in " & Tell_File & " instead of reading one");
+      Say ("  --production       yes, this run means the real congregation."
+           & " Only wanted by a run that is not the daemon, against a"
+           & " Scheduler sheet whose Options tab says PRODUCTION; without it"
+           & " such a run is refused rather than sending to real people");
       Say ("  -h, --help         show this help, then exit");
       Say ("");
       Say ("environment:");
@@ -941,6 +945,15 @@ procedure Emailer is
    --  not having been fetched yet, so it is kept as it was written and
    --  looked up once they are known.
    Tell_Schedule  : Unbounded_String;
+   --  PRODUCTION on the Scheduler sheet's Options tab: this sheet carries
+   --  the real congregation, so a run by hand does not get to mail it
+   --  without saying that it means to. The daemon is the run that mails it
+   --  as a matter of course, and says so by its own environment.
+   Production     : Boolean := False;
+   --  --production: yes, this run means the real congregation. Only a run
+   --  that is not the daemon needs it, and only against a sheet that says
+   --  PRODUCTION.
+   Production_Ok  : Boolean := False;
    --  --roll-only: move the dates on and send nothing at all, the command
    --  line's answer to the spreadsheet's own "Roll dates now".
    Roll_Only      : Boolean := False;
@@ -1006,7 +1019,8 @@ procedure Emailer is
      (Name = "INTERVAL" or else Name = "FAST" or else Name = "LOG"
       or else Name = "FROM" or else Name = "TWILIO_SID"
       or else Name = "TWILIO_FROM" or else Name = "FOLDER"
-      or else Name = "SHEET_NAME" or else Name = "SYSTEM_EMAIL");
+      or else Name = "SHEET_NAME" or else Name = "SYSTEM_EMAIL"
+      or else Name = "PRODUCTION");
 
    --  The values of one option row, from columns B, C and D. Most options
    --  have only the first. Those not given are empty.
@@ -1080,7 +1094,8 @@ procedure Emailer is
       or else Name = "MANAGER_NAME" or else Name = "MESSAGE_FOLDER"
       or else Name = "NAME_COLUMN" or else Name = "NOTIFY_START"
       or else Name = "NUMBER_TABS" or else Name = "PHONE_COLUMN"
-      or else Name = "PREFER_COLUMN" or else Name = "RESPONSES"
+      or else Name = "PREFER_COLUMN" or else Name = "PRODUCTION"
+      or else Name = "RESPONSES"
       or else Name = "RETURN_ADDRESS" or else Name = "SHEET_NAME"
       or else Name = "STATUS_TAB"
       or else Name = "SUBSTITUTE_COLUMN" or else Name = "SUBSTITUTE_DATE"
@@ -1446,6 +1461,23 @@ procedure Emailer is
             when Constraint_Error =>
                raise Usage_Error with "HEARTBEAT needs a whole number of days";
          end;
+      elsif Name = "PRODUCTION" then
+         declare
+            Said : constant String := Ada.Characters.Handling.To_Lower (Value);
+         begin
+            if Said = "true" or else Said = "yes" then
+               Production := True;
+            elsif Said = "false" or else Said = "no" then
+               Production := False;
+            else
+               --  Not read as off, unlike the other yes/no rows: this one
+               --  decides whether a hand run may mail the congregation, and
+               --  a mistyped value that quietly left the guard down would be
+               --  worse than a run that stops and says so.
+               raise Usage_Error with
+                 "PRODUCTION must be yes or no, not """ & Value & """";
+            end if;
+         end;
       elsif Name = "NOTIFY_START" then
          Notify_Start :=
            Ada.Characters.Handling.To_Lower (Value) = "true"
@@ -1742,6 +1774,8 @@ procedure Emailer is
                Roll_What := True;
                Dry_Run := True;
                Once := True;
+            elsif A = "--production" then
+               Production_Ok := True;
             elsif A = "--tell" then
                Tell := True;
             elsif Matches (A, "--tell") then
@@ -6182,6 +6216,22 @@ begin
    end;
    Sent.Open (To_String (Log_Path));
    Read_Schedules;
+
+   --  The sheet says it carries the real congregation and this run is not
+   --  the daemon, so it is a run by hand: those are for the test schedules,
+   --  and one that reached the congregation would send mail nobody asked
+   --  for and, writing its sent log beside itself rather than in ~/.emailer,
+   --  leave the daemon none the wiser, so that the same reminders went
+   --  again from there. A dry run is let through, having nothing to send,
+   --  and so is rolling the dates, which sends nothing either.
+   if Production and then not Is_Daemon and then not Production_Ok
+     and then not Dry_Run and then not Roll_Only
+   then
+      raise Usage_Error with
+        "the Options tab says this is the production Scheduler and this run"
+        & " is not the daemon. Add --dry-run to see what it would send, or"
+        & " --production to send it for real";
+   end if;
 
    if Tell or else Tell_Redo then
       declare
