@@ -1,9 +1,10 @@
 #!/bin/zsh
 # Installs and loads the boot daemon (Label local.emailer) from wherever this
 # repo is checked out, so emailer starts at boot with nobody logged in. It runs
-# as the user who runs this script. Fills the @EMAILER_*@ placeholders in
-# local.emailer.daemon.plist.in with this repo's absolute path, your home and
-# your user name, so it works unchanged on any machine. Needs sudo. See README
+# as root, which is what the template says and what the installed daemon has
+# been running as. Fills the @EMAILER_*@ placeholders in
+# local.emailer.daemon.plist.in with this repo's absolute path and your home,
+# so it works unchanged on any machine. Needs sudo. See README
 # "Running at boot". Use the login agent (launch_mailer.sh) instead under
 # FileVault; do not run both, or everything is sent twice.
 set -e
@@ -13,7 +14,6 @@ TMP="$(mktemp)"
 
 sed -e "s|@EMAILER_DIR@|$DIR|g" \
     -e "s|@EMAILER_HOME@|$HOME|g" \
-    -e "s|@EMAILER_USER@|$(id -un)|g" \
     "$DIR/local.emailer.daemon.plist.in" > "$TMP"
 
 echo "Installing the daemon from $DIR (this asks for your password)..."

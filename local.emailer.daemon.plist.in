@@ -15,8 +15,16 @@
       <string>/bin/zsh</string>
       <string>@EMAILER_DIR@/run-emailer.sh</string>
    </array>
+   <!-- root, not the user who installs it: that is what the daemon in
+        /Library/LaunchDaemons has actually been running as, and the
+        installed plist had been edited by hand to say so. A system daemon
+        starts at boot with nobody logged in, and the files it writes in
+        ~/.emailer are root's; installing it to run as somebody else would
+        leave it unable to write the ones already there. HOME below still
+        names the user's home, so ~/.emailer is the same directory either
+        way. -->
    <key>UserName</key>
-   <string>@EMAILER_USER@</string>
+   <string>root</string>
    <key>WorkingDirectory</key>
    <string>@EMAILER_DIR@</string>
    <key>EnvironmentVariables</key>
