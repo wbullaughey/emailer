@@ -14,6 +14,7 @@ with External_Tools;
 with Gmail_Smtp;
 with Json_Lite;
 with Reminder_Due;
+with Message_Log;
 with Reminder_Text;
 with Schedule_Dates;         use type Schedule_Dates.Day_Number;
 with Sent_Log;
@@ -1137,6 +1138,62 @@ begin
 
    Check_Equal (External_Tools.Transfer_Trouble ("", 1), "",
                 "nothing at all to report, per transfer");
+
+   --  --log writes what was sent. An entry opens with the time at the
+   --  start of the line and indents everything else by two spaces, so a
+   --  body line can never be read as the start of another entry -- which
+   --  matters because the bodies are written by hand in the templates and
+   --  the emails are HTML.
+   declare
+      Stamp : constant String := "2026-12-25 07:12:03";
+      Email : constant String :=
+        Message_Log.Email_Entry
+          (Stamp, "wayne-bu@ucwc-pa.org", "Camera for Wednesday",
+           "Hi B," & ASCII.LF & ASCII.LF
+           & "You are down for Camera." & ASCII.LF);
+      Text  : constant String :=
+        Message_Log.Text_Entry
+          (Stamp, "+14846787757",
+           "You are down for Camera on Wednesday." & ASCII.LF);
+   begin
+      Check_Equal
+        (Email,
+         "2026-12-25 07:12:03 to wayne-bu@ucwc-pa.org" & ASCII.LF
+         & "  Subject: Camera for Wednesday" & ASCII.LF
+         & "  Hi B," & ASCII.LF
+         & "  " & ASCII.LF
+         & "  You are down for Camera." & ASCII.LF
+         & ASCII.LF,
+         "an email entry: time, address, subject and body");
+      Check_Equal
+        (Text,
+         "2026-12-25 07:12:03 to +14846787757" & ASCII.LF
+         & "  You are down for Camera on Wednesday." & ASCII.LF
+         & ASCII.LF,
+         "a text entry: time, number and body");
+
+      --  The point of the indent.
+      Check (not Contains (Email, ASCII.LF & "2026"),
+             "no line of a body can open an entry");
+      Check_Equal
+        (Message_Log.Email_Entry (Stamp, "a@b.c", "s",
+                                  "2026-12-25 07:12:03 to someone@else"),
+         "2026-12-25 07:12:03 to a@b.c" & ASCII.LF
+         & "  Subject: s" & ASCII.LF
+         & "  2026-12-25 07:12:03 to someone@else" & ASCII.LF
+         & ASCII.LF,
+         "a body that reads like an entry is still only a body");
+
+      --  A body with no closing newline reads the same as one with it, and
+      --  neither leaves a stray indented empty line before the blank one.
+      Check_Equal (Message_Log.Text_Entry (Stamp, "+1", "one line"),
+                   Message_Log.Text_Entry (Stamp, "+1",
+                                           "one line" & ASCII.LF),
+                   "a closing newline makes no difference");
+      Check_Equal (Message_Log.Text_Entry (Stamp, "+1", ""),
+                   "2026-12-25 07:12:03 to +1" & ASCII.LF & ASCII.LF,
+                   "a text with no body at all");
+   end;
 
    --  The carriage return SMTP ends a reply with is not part of the reply.
    --  Trim takes off blanks alone, so it has to be named, and left on it

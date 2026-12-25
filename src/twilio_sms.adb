@@ -2,6 +2,7 @@ with Ada.Exceptions;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with External_Tools;
 with Json_Lite;
+with Message_Log;
 
 package body Twilio_Sms is
 
@@ -174,6 +175,11 @@ package body Twilio_Sms is
          when Json_Lite.Json_Error =>
             null;   --  no sid to follow; take Twilio's word that it was sent
       end;
+
+      --  Twilio took it and, where there was a sid to follow, said it was
+      --  delivered: anything less has raised by now, so this is the text
+      --  having gone.
+      Message_Log.Note_Text (To_Number, Message);
    exception
       when E : External_Tools.Tool_Error =>
          raise Sms_Unavailable with Ada.Exceptions.Exception_Message (E);

@@ -34,6 +34,7 @@ with Gmail_Smtp;
 with Twilio_Sms;
 with Reminder_Due;
 with Reminder_Text;
+with Message_Log;
 with Schedule_Dates;         use type Schedule_Dates.Day_Number;
 with Sent_Log;
 with Sheet_Columns;
@@ -78,6 +79,15 @@ procedure Emailer is
    --  Where --tell saves the message it was given and --tell-redo finds it.
    Tell_File   : constant String :=
      Where_To_Write (Emailer_Dir & "/tell-message.txt");
+
+   --  Where --log writes what was sent: the emails in one file and the
+   --  texts in the other. Both follow the same rule as every other file the
+   --  program writes, so a run by hand fills the ones in the directory it
+   --  was started from and leaves the daemon's alone.
+   Message_Log_File : constant String :=
+     Where_To_Write (Emailer_Dir & "/message.log");
+   Text_Log_File    : constant String :=
+     Where_To_Write (Emailer_Dir & "/text.log");
 
    procedure Usage is
       procedure Say (Line : String) is
@@ -274,6 +284,14 @@ procedure Emailer is
            & " test, as @_test_@, which is ""true"" with this and empty"
            & " without it. Sends as usual: it changes nothing but what a"
            & " template can ask");
+      Say ("  --log              keep a copy of every message sent: the"
+           & " emails in " & Message_Log_File & ", with the time, the"
+           & " address, the subject and the body, and the texts in "
+           & Text_Log_File & ", with the time, the number and the body."
+           & " Both are added to, run after run. A message is written once"
+           & " it has gone, so one the server refused is not there, and a"
+           & " dry run writes nothing. This is not the Options tab's LOG"
+           & " row, which places the log of what the program did");
       Say ("  --date-offset=N    run as though it were N days from now, to"
            & " try a schedule out against dates that have not come. Negative"
            & " goes back. Everything the program does with a date or a time"
@@ -862,6 +880,11 @@ procedure Emailer is
    --  apart from --dry-run, which says not to send at all: a test run does
    --  send, to the people on the test schedules.
    Test_Run       : Boolean := False;
+   --  --log: keep a copy of every message that goes out, the emails in
+   --  message.log and the texts in text.log. It records what was sent, so
+   --  a dry run, which sends nothing, writes nothing. Not the Options
+   --  tab's LOG row, which places the console log of what the program did.
+   Log_Messages   : Boolean := False;
    --  --date-offset and --time-offset: what this run is to take the date and
    --  the time to be, as a number of days and a time within the day, either
    --  of them negative to go back. They are for trying a schedule out
@@ -1570,6 +1593,8 @@ procedure Emailer is
                Once := True;
             elsif A = "--test" then
                Test_Run := True;
+            elsif A = "--log" then
+               Log_Messages := True;
             elsif Matches (A, "--date-offset") then
                Date_Offset := Whole ("--date-offset",
                                      Value_Of (A, "--date-offset"));
@@ -5947,6 +5972,16 @@ begin
 
    Parse_Command_Line;
 
+   --  Opened before anything is sent, so a file that cannot be written is
+   --  found now and not halfway through a batch. A dry run sends nothing
+   --  and so writes nothing, but the files are still opened: being told
+   --  the path is wrong is worth more than being told nothing.
+   if Log_Messages then
+      Message_Log.Keep (Message_Log_File, Text_Log_File);
+      Log ("keeping a copy of every message sent in " & Message_Log_File
+           & " and " & Text_Log_File);
+   end if;
+
    if not Dry_Run then
       declare
          Raw : constant String :=
@@ -6077,6 +6112,11 @@ begin
       exit Cycles when Once;
       delay Interval;
    end loop Cycles;
+
+   --  Only --once reaches this: the daemon is killed where it stands. Each
+   --  entry is flushed as it is written for that reason, so closing here
+   --  tidies up rather than saves anything.
+   Message_Log.Close;
 
 exception
    when Help_Wanted =>

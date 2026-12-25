@@ -8,6 +8,7 @@ with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada_Lib.Directory;
 with Base64_Codec;
 with External_Tools;
+with Message_Log;
 with Schedule_Dates;
 
 package body Gmail_Smtp is
@@ -144,6 +145,12 @@ package body Gmail_Smtp is
       To       : Unbounded_String;
       Who      : Unbounded_String;   --  for the failure message
       File     : Unbounded_String;   --  the composed message on disk
+
+      --  What --log writes once the message has gone. Kept whole rather
+      --  than read back out of File, which holds the composed message with
+      --  its headers and its CRLFs, not the wording that went into it.
+      Subject   : Unbounded_String;
+      Body_Text : Unbounded_String;
       Tried    : Boolean := False;   --  given to curl once already
       Went     : Boolean := False;
       Why_Not  : Unbounded_String;
@@ -213,6 +220,8 @@ package body Gmail_Smtp is
                                    (if To_Name = "" then To_Address
                                     else To_Name),
                      File     => File,
+                     Subject   => To_Unbounded_String (Subject),
+                     Body_Text => To_Unbounded_String (Body_Text),
                      Tried    => False,
                      Went     => False,
                      Why_Not  => Null_Unbounded_String));
@@ -372,6 +381,9 @@ package body Gmail_Smtp is
                then
                   --  Exit code nought, from curl, about this message.
                   This.Went := True;
+                  Message_Log.Note_Email
+                    (To_String (This.To), To_String (This.Subject),
+                     To_String (This.Body_Text));
                elsif Told = "" then
                   --  curl never got to this one, or never said. Not sent is
                   --  the only safe reading.
@@ -437,6 +449,9 @@ package body Gmail_Smtp is
       External_Tools.Curl_Transfer
         (One_Transfer (Login_Address, App_Password, To_Address, Message,
                        Numbered => 0));
+      --  Curl_Transfer raises for a transfer that failed, so reaching here
+      --  is the message having gone.
+      Message_Log.Note_Email (To_Address, Subject, Body_Text);
       Delete_Directory;
    exception
       when E : others =>
