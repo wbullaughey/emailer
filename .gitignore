@@ -22,6 +22,15 @@ text.log
 src/build_info.ads
 src/build_info.adb
 
+# Kept on each machine, not in the repository: build-release.sh builds this
+# checkout as a named release and is copied to a machine rather than carried
+# here, and .release-built is what it writes, naming the commit that machine
+# was last built at so a later run rebuilds the same code however the release
+# tag has moved. Both say something about one machine and nothing about the
+# program, and the pin would be wrong everywhere but where it was written.
+build-release.sh
+.release-built
+
 # Runtime state and logs
 list.txt
 out.txt
