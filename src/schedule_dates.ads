@@ -32,7 +32,8 @@ package Schedule_Dates is
    --  Accepts a Google Sheets serial date ("46285", "46285.5"), or text
    --  in the forms 2026-09-20, 9/20/2026 and 9/20/26. Anything else, or a
    --  date outside 1990 .. 2200, sets Valid to False.
-   procedure Parse (Value : String; Valid : out Boolean; Date : out Day_Number);
+   procedure Parse
+     (Value : String; Valid : out Boolean; Date : out Day_Number);
 
    --  Minutes since midnight.
    subtype Minute_Number is Natural range 0 .. 24 * 60 - 1;
@@ -62,7 +63,8 @@ package Schedule_Dates is
      (Day : Weekday_Number; From : Day_Number) return Day_Number;
 
    function Iso_Image (Date : Day_Number) return String;   --  2026-09-20
-   function Long_Image (Date : Day_Number) return String;  --  Sunday, September 20, 2026
+   --  Long_Image: Sunday, September 20, 2026
+   function Long_Image (Date : Day_Number) return String;
    function Short_Image (Date : Day_Number) return String; --  Sun Sep 20
 
 end Schedule_Dates;

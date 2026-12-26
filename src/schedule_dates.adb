@@ -194,13 +194,14 @@ package body Schedule_Dates is
    function Days_In_Month (Year, Month : Integer) return Integer is
      (case Month is
          when 4 | 6 | 9 | 11 => 30,
-         when 2 => (if (Year mod 4 = 0 and Year mod 100 /= 0)
-                       or Year mod 400 = 0 then 29 else 28),
+         when 2 => (if (Year mod 4 = 0 and then Year mod 100 /= 0)
+                       or else Year mod 400 = 0 then 29 else 28),
          when others => 31);
 
    procedure Parse (Value : String; Valid : out Boolean; Date : out Day_Number)
    is
-      Text : constant String := Ada.Strings.Fixed.Trim (Value, Ada.Strings.Both);
+      Text : constant String :=
+        Ada.Strings.Fixed.Trim (Value, Ada.Strings.Both);
 
       --  Up to three runs of digits separated by Separator, then nothing
       --  (or, for ISO dates, a time after a space or 'T').
@@ -220,7 +221,8 @@ package body Schedule_Dates is
                      return False;
                   end if;
                   Parts (Part) :=
-                    Parts (Part) * 10 + Character'Pos (C) - Character'Pos ('0');
+                    Parts (Part) * 10 + Character'Pos (C)
+                    - Character'Pos ('0');
                   Seen := Seen + 1;
                elsif C = Separator and then Part < 3 and then Seen > 0 then
                   Part := Part + 1;
@@ -275,8 +277,9 @@ package body Schedule_Dates is
       elsif Split ('-') then
          Accept_Civil (Parts (1), Parts (2), Parts (3));
       elsif Split ('/') then
-         Accept_Civil ((if Parts (3) < 100 then 2000 + Parts (3) else Parts (3)),
-                       Parts (1), Parts (2));
+         Accept_Civil
+           ((if Parts (3) < 100 then 2000 + Parts (3) else Parts (3)),
+            Parts (1), Parts (2));
       end if;
    end Parse;
 

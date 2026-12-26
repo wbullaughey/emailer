@@ -2034,7 +2034,8 @@ procedure Emailer is
          for Which in 1 .. 2 loop
             declare
                Name   : constant String :=
-                 (if Which = 1 then "SUBSTITUTE_COLUMN" else "SUBSTITUTE_DATE");
+                 (if Which = 1 then "SUBSTITUTE_COLUMN"
+                  else "SUBSTITUTE_DATE");
                Column : constant Natural :=
                  (if Which = 1 then Substitute_Column else Substitute_Date);
             begin
