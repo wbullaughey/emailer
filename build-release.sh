@@ -9,18 +9,41 @@
 # was edited by hand, can change which user the daemon runs as. What to check
 # before installing is printed at the end.
 #
-#    ./build-release.sh                      the default release below
-#    ./build-release.sh release-2026-12-25   a release by name
+#    ./build-release.sh                      what this machine is pinned to,
+#                                            or the default release below
+#    ./build-release.sh release-2026-12-25   a release by name: moves the pin
+#    ./build-release.sh --where              say what is pinned, build nothing
 #
-# The checkout is left on the release's commit with no branch checked out
-# (a detached HEAD), which is the point: the commit is pinned and cannot
-# drift as the branch moves on. The last line says how to return to a branch.
-RELEASE=${1:-release-2026-12-25}
+# A release tag gets moved as the release is amended, so a machine that
+# tracked the tag would quietly change under the daemon's feet. It does not:
+# a successful build writes .release-built, naming the commit it built, and
+# a later run with no release named builds that same commit however the tag
+# has moved since. Naming a release on the command line is how the pin moves,
+# which is a thing somebody does on purpose.
+#
+# The checkout is left on that commit with no branch checked out (a detached
+# HEAD), so nothing drifts as the branch moves on either. The last line says
+# how to return to a branch.
+RELEASE=${1:-}
+PINNED_TO=release-2026-12-25            # until .release-built says otherwise
 BRANCH=template-12-16-2026              # only for the advice at the end
+PIN=.release-built
 set -e
 cd "${0:A:h}"
 
 say () { echo ""; echo "=== $* ==="; }
+
+# It works on the checkout it is sitting in, not the directory it was called
+# from: the cd above goes to wherever this file is. So it can be run from
+# anywhere, but it has to live in the checkout -- left in a downloads folder
+# it would otherwise fail with git complaining about a missing .git and an
+# empty list of releases, which says nothing about what is actually wrong.
+if ! git rev-parse --git-dir > /dev/null 2>&1 || [ ! -f emailer.gpr ]; then
+   echo "build-release.sh: this builds the emailer checkout it is sitting" \
+        "in, and ${0:A:h} is not one. Copy the script into the checkout" \
+        "and run it from there" >&2
+   exit 1
+fi
 
 # Nothing here is allowed to throw away work. A tracked file changed, in this
 # repo or in the submodule, stops the script rather than being checked out
@@ -37,6 +60,40 @@ if [ -d ada_lib ] && [ -n "$(git -C ada_lib status --porcelain --untracked-files
         "committed; commit or stash them first" >&2
    git -C ada_lib status --short --untracked-files=no >&2
    exit 1
+fi
+
+# What this machine built last, if it has built one: the pin.
+HELD=
+HELD_RELEASE=
+if [ -f "$PIN" ]; then
+   HELD=$(awk '$1 == "commit"  { print $2 }' "$PIN")
+   HELD_RELEASE=$(awk '$1 == "release" { print $2 }' "$PIN")
+fi
+
+if [ "$RELEASE" = "--where" ]; then
+   if [ -n "$HELD" ]; then
+      echo "pinned to $HELD_RELEASE as it was at $HELD"
+      git log --oneline -1 "$HELD" 2>/dev/null \
+        || echo "  (that commit is not in this checkout yet)"
+      echo ""
+      cat "$PIN"
+   else
+      echo "nothing is pinned: no $PIN, so a build would take" \
+           "$PINNED_TO as origin has it now"
+   fi
+   exit 0
+fi
+
+#  Named on the command line: that moves the pin, deliberately. Named by
+#  nothing, with a pin already here: that release, held at its commit.
+MOVING=yes
+if [ -z "$RELEASE" ]; then
+   if [ -n "$HELD" ]; then
+      RELEASE=$HELD_RELEASE
+      MOVING=
+   else
+      RELEASE=$PINNED_TO
+   fi
 fi
 
 # Whatever origin says the tag means now. A release tag gets moved as the
@@ -65,6 +122,30 @@ fi
 rm -f "$FETCH"
 NOW=$(git rev-parse --verify "refs/tags/$RELEASE")
 WANTED=$(git rev-parse --verify "refs/tags/$RELEASE^{commit}")
+
+#  Pinned, and no release named: build what was built before, whatever the
+#  tag says today. The daemon on this machine is running that code, and a
+#  rebuild that quietly produced different code would be the one surprise
+#  this script exists to prevent.
+if [ -z "$MOVING" ]; then
+   if [ "$HELD" != "$WANTED" ]; then
+      echo "pinned to $RELEASE as it was at $(git rev-parse --short "$HELD")"
+      echo "  $RELEASE now points at $(git rev-parse --short "$WANTED");" \
+           "to take it, run:  ${0:t} $RELEASE"
+   fi
+   WANTED=$HELD
+   if ! git cat-file -e "$WANTED^{commit}" 2>/dev/null; then
+      #  The pinned commit is not here: the tag moved and this checkout has
+      #  never had it, or the pin came from another machine.
+      git fetch origin "$BRANCH" > /dev/null 2>&1 || true
+      if ! git cat-file -e "$WANTED^{commit}" 2>/dev/null; then
+         echo "build-release.sh: the pinned commit $WANTED is not in this" \
+              "checkout and origin does not have it on $BRANCH. Name a" \
+              "release to move the pin, or delete $PIN" >&2
+         exit 1
+      fi
+   fi
+fi
 
 # Said out loud rather than passed over: a machine built yesterday and built
 # again today from the same release name has not built the same thing, and
@@ -142,8 +223,20 @@ fi
 tail -1 "$TESTS"
 rm -f "$TESTS"
 
+#  Written only now, with the build and the tests behind it: a pin naming a
+#  commit that does not build would send the next run at it again.
+cat > "$PIN" <<PINNED
+#  Written by build-release.sh. This machine is pinned to the commit named
+#  here and rebuilds it however the release tag moves. Name a release on the
+#  command line to move the pin, or delete this file to stop pinning.
+release $RELEASE
+commit  $(git rev-parse HEAD)
+ada_lib $(git -C ada_lib rev-parse HEAD)
+built   $(date '+%Y-%m-%d %H:%M %Z')
+PINNED
+
 say "built"
-echo "release   $RELEASE"
+echo "release   $RELEASE$([ -z "$MOVING" ] && echo '  (pinned)')"
 echo "commit    $(git rev-parse --short HEAD)  $(git log --format=%s -1)"
 echo "ada_lib   $(git -C ada_lib rev-parse --short HEAD)"
 echo "built at  $(grep -o '"[^"]*"' src/build_info.adb | tr -d '"')"
@@ -169,6 +262,12 @@ first. Then:
 Do not also run ./launch_mailer.sh: the boot daemon or the login agent, one
 or the other, or every reminder goes out twice.
 
-This checkout now has no branch checked out, which pins it to the release.
+This checkout now has no branch checked out, and .release-built names the
+commit it was built at, so running this again rebuilds that same code however
+the release tag has moved. To take a newer release, name it:
+
+   ./build-release.sh release-2026-12-25
+
+To see what is pinned without building:  ./build-release.sh --where
 To go back to the branch:  git checkout template-12-16-2026
 NEXT

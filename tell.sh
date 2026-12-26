@@ -21,8 +21,14 @@
 # bin/emailer, and the one that does not names the sheet -- all, the whole
 # test Scheduler, static, the Static test one, cards, the Scheduler of the
 # scheduler cards, or production, the real congregation. Each is spelled out
-# in full. It is all by default, so nothing reaches the congregation unless
-# this script is told to.
+# in full.
+#
+# Which sheet it is, though, is asked here rather than taken from that word:
+# every run asks whether the production Scheduler is wanted, and answered no
+# asks which set of test schedules to use instead. The word on the command
+# line only sets what a bare Enter takes, so production there is a run that
+# still has to say yes, and nothing reaches the congregation unless this
+# script is told to twice.
 #
 # This sends for real. Add --dry-run to see who would be told instead, which
 # is also the safe way to try the production sheet.
@@ -40,6 +46,48 @@ for argument in "$@"; do
    esac
 done
 
+# Which Scheduler is answered at the keyboard, as the message itself is, so a
+# run with nothing to read from is stopped here rather than choosing one on
+# its own. The choice this script makes is which people hear what is typed:
+# left to a default it would be made by whatever the command line happened to
+# say, which is the habit the asking is here to replace.
+if [ ! -t 0 ]; then
+   echo "tell.sh: this asks at the keyboard which Scheduler to use, and there" \
+        "is no terminal to ask at" >&2
+   exit 1
+fi
+
+# The question is asked however the command line read, and its default is no:
+# the congregation is reached only by a yes that was typed out. Answered no,
+# the name of a test set is read in its place, the word on the command line
+# standing as that answer's default.
+printf "Use the production Scheduler, the real congregation? [y/N] " >&2
+if ! read reply; then
+   echo "tell.sh: nothing to read, so no Scheduler was chosen" >&2
+   exit 1
+fi
+case "$reply" in
+   [Yy]*)
+      SHEET=production
+      ;;
+   *)
+      # No, so what a bare Enter takes must not be production, however the
+      # command line read: an Enter after a no that still reached the
+      # congregation would be the guard answering for itself. The word on the
+      # command line stands as the default only while it names a test set.
+      [ "$SHEET" = production ] && SHEET=all
+      printf "Which set of test schedules? [%s] " "$SHEET" >&2
+      if ! read reply; then
+         echo "tell.sh: nothing to read, so no Scheduler was chosen" >&2
+         exit 1
+      fi
+      # Anything typed is taken as it stands, production included: the whole
+      # word is the saying-so the guard below wants, so a change of mind need
+      # not mean starting the script again.
+      [ -n "$reply" ] && SHEET=$reply
+      ;;
+esac
+
 # production names the real Scheduler; anything else is a set of test
 # schedules, which emailer-env.sh checks. Both want the whole word: a
 # shortened or misspelt name is refused rather than guessed at, because this
@@ -55,8 +103,8 @@ case "$SHEET" in
       WHICH="the production Scheduler"
       # The program refuses a run that is not the daemon against a sheet
       # whose Options tab says PRODUCTION. Telling the congregation by hand
-      # is what this script is for, and asking for production by its whole
-      # word above is the saying-so the guard wants, so it is passed on.
+      # is what this script is for, and the answer above is the saying-so the
+      # guard wants, so it is passed on.
       REAL=--production
       ;;
    *)

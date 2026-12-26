@@ -22,6 +22,14 @@ text.log
 src/build_info.ads
 src/build_info.adb
 
+# Written by build-release.sh, which is itself in the repository: this names
+# the release and the commit the machine was last built at, so a later run
+# rebuilds the same code however the release tag has moved. It is kept on
+# each machine rather than carried here, saying something about one machine
+# and nothing about the program: the pin would be wrong everywhere but where
+# it was written.
+.release-built
+
 # Runtime state and logs
 list.txt
 out.txt
