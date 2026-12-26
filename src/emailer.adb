@@ -1813,6 +1813,22 @@ procedure Emailer is
               & Ada.Environment_Variables.Value ("EMAILER_OPTIONS", ""));
       end if;
 
+      --  --tell and --tell-redo are only ever run by hand, never by the
+      --  daemon, so what they write belongs beside the program, not in the
+      --  daemon's ~/.emailer: a hand run writing there could tell the daemon
+      --  a reminder had gone out when it had not. The sent log and the saved
+      --  message already follow that rule; a --log=DIR naming ~/.emailer, as
+      --  run-emailer.sh passes for the daemon, is the one thing that could
+      --  still put the sent copy there, so it is dropped and the copy kept
+      --  beside the program like the rest.
+      if (Tell or else Tell_Redo)
+        and then Log_Dir /= Null_Unbounded_String
+      then
+         Log ("--tell writes beside the program, not into "
+              & To_String (Log_Dir));
+         Log_Dir := Null_Unbounded_String;
+      end if;
+
       if Count < 1 then
          raise Usage_Error with "expected the Scheduler spreadsheet URL";
       end if;
