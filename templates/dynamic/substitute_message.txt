@@ -10,3 +10,5 @@ Any questions, please text @_supervisor.name_@ at @_supervisor.phone_@.
 
 Thanks much,
 @_supervisor.name_@
+@@IF@@ @_test_@Template="@_template_location_@"@@ELSE@@Message sent by the automatic schedule program.@@END_IF@@
+

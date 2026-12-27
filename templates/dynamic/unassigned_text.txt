@@ -1,3 +1,4 @@
 @_name_@, no one is signed up for @_tab_@ on @_short_@. Can you cover it?
 Your Schedule is "@_signup_url_@".
+@@IF@@ @_test_@Template="@_template_location_@"@@ELSE@@Message sent by the automatic schedule program.@@END_IF@@
 Reply STOP to stop texts.

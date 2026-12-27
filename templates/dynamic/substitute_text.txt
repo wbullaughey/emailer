@@ -1,1 +1,3 @@
-@_name_@, No one is signed up for @_tab_@ on @_short_@. Can you cover @_tab_@? if you can, check the box on the @_sheet_@ for your row. Reply STOP to stop texts.
+@_name_@, No one is signed up for @_tab_@ on @_short_@. Can you cover @_tab_@? if you can, check the box on the @_sheet_@ for your row.
+@@IF@@ @_test_@Template="@_template_location_@"@@ELSE@@Message sent by the automatic schedule program.@@END_IF@@
+Reply STOP to stop texts.
