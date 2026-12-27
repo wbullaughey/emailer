@@ -45,24 +45,11 @@ if ! git rev-parse --git-dir > /dev/null 2>&1 || [ ! -f emailer.gpr ]; then
    exit 1
 fi
 
-# Nothing here is allowed to throw away work. A tracked file changed, in this
-# repo or in the submodule, stops the script rather than being checked out
-# over: on this machine that is most likely somebody's edit, and the whole
-# point of a release build is that it needs none.
-if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-   echo "build-release.sh: this checkout has changes that are not committed;" \
-        "commit or stash them first" >&2
-   git status --short --untracked-files=no >&2
-   exit 1
-fi
-if [ -d ada_lib ] && [ -n "$(git -C ada_lib status --porcelain --untracked-files=no 2>/dev/null)" ]; then
-   echo "build-release.sh: the ada_lib submodule has changes that are not" \
-        "committed; commit or stash them first" >&2
-   git -C ada_lib status --short --untracked-files=no >&2
-   exit 1
-fi
-
-# What this machine built last, if it has built one: the pin.
+# What this machine built last, if it has built one: the pin. Read before
+# the checks below, because --where answers from this file alone: it builds
+# nothing and checks nothing out, so an edit in the checkout is no reason to
+# refuse to say what the machine is pinned to -- which is most of what the
+# question is for when something looks wrong.
 HELD=
 HELD_RELEASE=
 if [ -f "$PIN" ]; then
@@ -82,6 +69,23 @@ if [ "$RELEASE" = "--where" ]; then
            "$PINNED_TO as origin has it now"
    fi
    exit 0
+fi
+
+# Nothing here is allowed to throw away work. A tracked file changed, in this
+# repo or in the submodule, stops the script rather than being checked out
+# over: on this machine that is most likely somebody's edit, and the whole
+# point of a release build is that it needs none.
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+   echo "build-release.sh: this checkout has changes that are not committed;" \
+        "commit or stash them first" >&2
+   git status --short --untracked-files=no >&2
+   exit 1
+fi
+if [ -d ada_lib ] && [ -n "$(git -C ada_lib status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+   echo "build-release.sh: the ada_lib submodule has changes that are not" \
+        "committed; commit or stash them first" >&2
+   git -C ada_lib status --short --untracked-files=no >&2
+   exit 1
 fi
 
 #  Named on the command line: that moves the pin, deliberately. Named by
