@@ -46,8 +46,8 @@ test/
 # Editor and OS clutter
 .DS_Store
 **/.DS_Store
-slickedit/*
-!slickedit/.gitignore
+SlickEdit/*
+!SlickEdit/.gitignore
 *.vpwhistuxml
 *.vtg
 *.vpj

@@ -1,0 +1,116 @@
+<!DOCTYPE Project SYSTEM "http://www.slickedit.com/dtd/vse/10.0/vpj.dtd">
+<Project
+    Version="10.0"
+    VendorName="SlickEdit"
+    TemplateName="(Other)"
+    Customized="1"
+    WorkingDir=".">
+    <Config
+        Name="Release"
+        OutputFile=""
+        CompilerConfigName="">
+        <Menu>
+            <Target
+                Name="Compile"
+                MenuCaption="&amp;Compile"
+                CaptureOutputWith="ProcessBuffer"
+                SaveOption="SaveCurrent"
+                RunFromDir="%rw">
+                <Exec/>
+            </Target>
+            <Target
+                Name="Build"
+                MenuCaption="&amp;Build"
+                CaptureOutputWith="ProcessBuffer"
+                SaveOption="SaveWorkspaceFiles"
+                RunFromDir="%rw">
+                <Exec/>
+            </Target>
+            <Target
+                Name="Rebuild"
+                MenuCaption="&amp;Rebuild"
+                CaptureOutputWith="ProcessBuffer"
+                SaveOption="SaveWorkspaceFiles"
+                RunFromDir="%rw">
+                <Exec/>
+            </Target>
+            <Target
+                Name="Debug"
+                MenuCaption="&amp;Debug"
+                SaveOption="SaveNone"
+                RunFromDir="%rw">
+                <Exec/>
+            </Target>
+            <Target
+                Name="Execute"
+                MenuCaption="E&amp;xecute"
+                SaveOption="SaveNone"
+                RunFromDir="%rw">
+                <Exec CmdLine='"production.exe"'/>
+            </Target>
+            <Target
+                Name="Install"
+                MenuCaption="Install"
+                RunFromDir="%rw"
+                CaptureOutputWith="ProcessBuffer"
+                SaveOption="SaveAll">
+                <Exec CmdLine="./build.sh all"/>
+            </Target>
+        </Menu>
+    </Config>
+    <Files>
+        <Folder
+            Name="Source Files"
+            Filters="*.c;*.C;*.cc;*.cpp;*.cp;*.cxx;*.c++;*.prg;*.pas;*.dpr;*.asm;*.s;*.bas;*.java;*.cs;*.sc;*.scala;*.e;*.cob;*.html;*.rc;*.tcl;*.py;*.pl;*.d;*.m;*.mm;*.go;*.groovy;*.gsh"
+            GUID="{3794CA60-9213-4AD5-8098-941C9E55771B}"/>
+        <Folder
+            Name="Header Files"
+            Filters="*.h;*.H;*.hh;*.hpp;*.hxx;*.h++;*.inc;*.sh;*.cpy;*.if"
+            GUID="{9481591F-AE9C-4E15-8826-C69BE9735AD1}"/>
+        <Folder
+            Name="Resource Files"
+            Filters="*.ico;*.cur;*.dlg"
+            GUID="{60554B88-B152-45B2-9C02-06BD733D9437}"/>
+        <Folder
+            Name="Bitmaps"
+            Filters="*.bmp"
+            GUID="{B4C13945-B7EC-4319-8C39-263756B8D38B}"/>
+        <Folder
+            Name="Other Files"
+            Filters=""
+            GUID="{7C77D42C-E7F4-4A8F-92AE-4F7750D44F35}">
+            <F
+                N="../templates/dynamic/*.txt"
+                Recurse="0"
+                Excludes=""
+                L="1"/>
+            <F
+                N="../templates/dynamic/grocery_cards/*.txt"
+                Recurse="0"
+                Excludes=""
+                L="1"/>
+            <F
+                N="../templates/dynamic/Test2/*.txt"
+                Recurse="0"
+                Excludes=""
+                L="1"/>
+            <F
+                N="../templates/dynamic/Test3/*.txt"
+                Recurse="0"
+                Excludes=""
+                L="1"/>
+            <F
+                N="../templates/static/*.txt"
+                Recurse="0"
+                Excludes=""
+                L="1"/>
+            <F
+                N="../templates/static/Test1/*.txt"
+                Recurse="0"
+                Excludes=""
+                L="1"/>
+        </Folder>
+    </Files>
+    <List Name="RTE">
+    </List>
+</Project>

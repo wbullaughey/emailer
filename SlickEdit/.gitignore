@@ -1,0 +1,9 @@
+# The project and workspace files are carried here: they say how the editor
+# opens this checkout, which is worth having on another machine. Everything
+# else this directory holds is not. The history, tag and wildcard-cache
+# files run to megabytes and are rewritten as you type, and Debug, obj and
+# src are build leavings; none of them says anything about the program.
+*
+!.gitignore
+!*.vpj
+!*.vpw
