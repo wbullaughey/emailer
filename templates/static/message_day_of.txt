@@ -1,4 +1,4 @@
-Subject: @_tab_@ operator on @_date_@
+Subject: @_job_@ operator on @_date_@
 
 Hi @_name_@,
 
