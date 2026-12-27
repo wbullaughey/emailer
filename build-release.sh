@@ -9,22 +9,32 @@
 # was edited by hand, can change which user the daemon runs as. What to check
 # before installing is printed at the end.
 #
-#    ./build-release.sh                      what this machine is pinned to,
-#                                            or the default release below
-#    ./build-release.sh release-2026-12-25   a release by name: moves the pin
-#    ./build-release.sh --where              say what is pinned, build nothing
+#    ./build-release.sh             ask which release or branch to build
+#    ./build-release.sh --where     say what is pinned, build nothing
+#
+# What to build is chosen from a menu rather than typed. The names are long
+# and easily mistyped, a wrong one is only found out after a fetch, and the
+# list origin actually has is the thing worth seeing before choosing. The
+# menu is answered at the keyboard, so a run with nothing to read from stops
+# rather than choosing for itself.
 #
 # A release tag gets moved as the release is amended, so a machine that
 # tracked the tag would quietly change under the daemon's feet. It does not:
 # a successful build writes .release-built, naming the commit it built, and
-# a later run with no release named builds that same commit however the tag
-# has moved since. Naming a release on the command line is how the pin moves,
+# the menu offers that commit first, so Enter rebuilds exactly what this
+# machine is already running. Picking a release by name is how the pin moves,
 # which is a thing somebody does on purpose.
+#
+# A branch can be picked too, for trying work that has no release yet. That
+# builds its tip as origin has it at that moment, which is not a release and
+# will not be repeatable from the name later. The script says so when one is
+# picked; the pin still records the commit, so a rebuild from the pin repeats
+# that very build.
 #
 # The checkout is left on that commit with no branch checked out (a detached
 # HEAD), so nothing drifts as the branch moves on either. The last line says
 # how to return to a branch.
-RELEASE=${1:-}
+ARG=${1:-}         # --where, or nothing: the rest is the menu
 PINNED_TO=release-2026-12-27            # until .release-built says otherwise
 BRANCH=MultiSchedule                    # the fallback fetch, and the advice
 PIN=.release-built
@@ -57,7 +67,7 @@ if [ -f "$PIN" ]; then
    HELD_RELEASE=$(awk '$1 == "release" { print $2 }' "$PIN")
 fi
 
-if [ "$RELEASE" = "--where" ]; then
+if [ "$ARG" = "--where" ]; then
    if [ -n "$HELD" ]; then
       echo "pinned to $HELD_RELEASE as it was at $HELD"
       git log --oneline -1 "$HELD" 2>/dev/null \
@@ -69,6 +79,16 @@ if [ "$RELEASE" = "--where" ]; then
            "$PINNED_TO as origin has it now"
    fi
    exit 0
+fi
+
+#  The release used to be the argument. Said now, rather than quietly
+#  ignored, because a hand or a script still passing one means to build
+#  that and would otherwise be answered by a menu it is not watching.
+if [ -n "$ARG" ]; then
+   echo "build-release.sh: \"$ARG\" is not an option. What to build is" \
+        "chosen from a menu now; run it with nothing, or --where to see" \
+        "what is pinned without building" >&2
+   exit 1
 fi
 
 # Nothing here is allowed to throw away work. A tracked file changed, in this
@@ -88,68 +108,158 @@ if [ -d ada_lib ] && [ -n "$(git -C ada_lib status --porcelain --untracked-files
    exit 1
 fi
 
-#  Named on the command line: that moves the pin, deliberately. Named by
-#  nothing, with a pin already here: that release, held at its commit.
-MOVING=yes
-if [ -z "$RELEASE" ]; then
-   if [ -n "$HELD" ]; then
-      RELEASE=$HELD_RELEASE
-      MOVING=
-   else
-      RELEASE=$PINNED_TO
-   fi
-fi
-
-# Whatever origin says the tag means now. A release tag gets moved as the
-# release is amended, and git will not update a tag it already has: a plain
-# fetch would leave this checkout on the commit the tag meant the first time
-# it was seen, build that, and say nothing. So the tag is fetched by name,
-# forced, which replaces whatever was here with origin's own value.
-say "fetching $RELEASE"
-HAD=$(git rev-parse --verify --quiet "refs/tags/$RELEASE" || true)
-FETCH=$(mktemp)
-#  Braced: in zsh, "$RELEASE:refs/..." reads the :r as a modifier on the
-#  parameter and eats it, leaving refs/tags/<name>efs/tags/<name>.
-if ! git fetch origin --force "refs/tags/${RELEASE}:refs/tags/${RELEASE}" \
-        > "$FETCH" 2>&1
-then
-   #  Whatever git actually said: it may be an unknown tag, but it may as
-   #  easily be no network or no key, and the three want different answers.
-   cat "$FETCH" >&2
-   rm -f "$FETCH"
-   echo "build-release.sh: could not fetch the release tagged $RELEASE." \
-        "The releases origin has are:" >&2
-   git ls-remote --tags origin 2>/dev/null \
-     | sed -n 's|.*refs/tags/\([^^]*\)$|   \1|p' | sort -u >&2
+#  What to build is asked here. One ls-remote is the whole list: the tags
+#  and branches origin has this minute, so a name cannot be mistyped and a
+#  release that is not there cannot be picked.
+if [ ! -t 0 ]; then
+   echo "build-release.sh: this asks at the keyboard which release to" \
+        "build, and there is no terminal to ask at. --where says what is" \
+        "pinned without asking" >&2
    exit 1
 fi
-rm -f "$FETCH"
-NOW=$(git rev-parse --verify "refs/tags/$RELEASE")
-WANTED=$(git rev-parse --verify "refs/tags/$RELEASE^{commit}")
 
-#  Pinned, and no release named: build what was built before, whatever the
-#  tag says today. The daemon on this machine is running that code, and a
-#  rebuild that quietly produced different code would be the one surprise
-#  this script exists to prevent.
-if [ -z "$MOVING" ]; then
-   if [ "$HELD" != "$WANTED" ]; then
-      echo "pinned to $RELEASE as it was at $(git rev-parse --short "$HELD")"
-      echo "  $RELEASE now points at $(git rev-parse --short "$WANTED");" \
-           "to take it, run:  ${0:t} $RELEASE"
+say "what origin has"
+LS=$(git ls-remote origin 2>/dev/null) || LS=
+TAGS=( ${(f)"$(printf '%s\n' "$LS" \
+                 | sed -n 's|.*refs/tags/\([^^]*\)$|\1|p' | sort -ru)"} )
+HEADS=( ${(f)"$(printf '%s\n' "$LS" \
+                  | sed -n 's|.*refs/heads/\(.*\)$|\1|p' | sort)"} )
+TAGS=( ${TAGS:#} )
+HEADS=( ${HEADS:#} )
+if [ ${#TAGS} -eq 0 ] && [ ${#HEADS} -eq 0 ]; then
+   echo "build-release.sh: origin lists neither a tag nor a branch, which" \
+        "is usually no network or no key rather than an empty repository." \
+        "git ls-remote origin will say which" >&2
+   exit 1
+fi
+
+#  What origin says the pinned name points at now, so the menu can say when
+#  the pin and the tag of the same name have parted company.
+AT_ORIGIN () {
+   printf '%s\n' "$LS" \
+     | awk -v a="refs/tags/$1^{}" -v b="refs/tags/$1" -v c="refs/heads/$1" \
+           '$2 == a { print $1; found = 1; exit }
+            $2 == b { keep = $1 }
+            $2 == c { keep = $1 }
+            END { if (! found && keep != "") print keep }'
+}
+
+KINDS=()
+NAMES=()
+N=0
+echo ""
+echo "Which code should this machine build?"
+if [ -n "$HELD" ]; then
+   MOVED=
+   PIN_AT=$(AT_ORIGIN "$HELD_RELEASE")
+   if [ -n "$PIN_AT" ] && [ "$PIN_AT" != "$HELD" ]; then
+      MOVED="  ($HELD_RELEASE now names ${PIN_AT[1,7]})"
    fi
-   WANTED=$HELD
-   if ! git cat-file -e "$WANTED^{commit}" 2>/dev/null; then
-      #  The pinned commit is not here: the tag moved and this checkout has
-      #  never had it, or the pin came from another machine.
-      git fetch origin "$BRANCH" > /dev/null 2>&1 || true
+   echo ""
+   N=$((N + 1)); KINDS+=(pin); NAMES+=("$HELD_RELEASE")
+   printf "%3d) what this machine is pinned to: %s at %s%s\n" \
+          $N "$HELD_RELEASE" "${HELD[1,7]}" "$MOVED"
+fi
+if [ ${#TAGS} -gt 0 ]; then
+   echo ""
+   echo "     releases, newest name first:"
+   for T in $TAGS; do
+      N=$((N + 1)); KINDS+=(tag); NAMES+=("$T")
+      printf "%3d) %s\n" $N "$T"
+   done
+fi
+if [ ${#HEADS} -gt 0 ]; then
+   echo ""
+   echo "     branches, whose tip is not a release:"
+   for B in $HEADS; do
+      N=$((N + 1)); KINDS+=(branch); NAMES+=("$B")
+      printf "%3d) %s\n" $N "$B"
+   done
+fi
+
+echo ""
+printf "number [1]: "
+if ! read PICK; then
+   echo ""
+   echo "build-release.sh: nothing to read, so nothing was chosen" >&2
+   exit 1
+fi
+[ -z "$PICK" ] && PICK=1
+if [[ "$PICK" != <-> ]] || [ "$PICK" -lt 1 ] || [ "$PICK" -gt $N ]; then
+   echo "build-release.sh: \"$PICK\" is not one of 1 to $N" >&2
+   exit 1
+fi
+KIND=${KINDS[$PICK]}
+RELEASE=${NAMES[$PICK]}
+
+MOVING=yes
+HAD=
+NOW=
+case $KIND in
+   pin)
+      #  Build what was built before, whatever the tag says today. The
+      #  daemon on this machine is running that code, and a rebuild that
+      #  quietly produced different code would be the one surprise this
+      #  script exists to prevent.
+      MOVING=
+      WANTED=$HELD
       if ! git cat-file -e "$WANTED^{commit}" 2>/dev/null; then
-         echo "build-release.sh: the pinned commit $WANTED is not in this" \
-              "checkout and origin does not have it on $BRANCH. Name a" \
-              "release to move the pin, or delete $PIN" >&2
+         #  The pinned commit is not here: the tag moved and this checkout
+         #  never had it, or the pin was written on another machine.
+         say "fetching the pinned commit"
+         git fetch origin "$BRANCH" > /dev/null 2>&1 || true
+         if ! git cat-file -e "$WANTED^{commit}" 2>/dev/null; then
+            echo "build-release.sh: the pinned commit $WANTED is not in" \
+                 "this checkout and origin does not have it on $BRANCH." \
+                 "Pick a release instead, or delete $PIN" >&2
+            exit 1
+         fi
+      fi
+      ;;
+   tag)
+      #  Whatever origin says the tag means now. A release tag gets moved as
+      #  the release is amended, and git will not update a tag it already
+      #  has: a plain fetch would leave this checkout on the commit the tag
+      #  meant the first time it was seen, build that, and say nothing. So
+      #  the tag is fetched by name, forced, which replaces whatever was
+      #  here with origin's own value.
+      say "fetching $RELEASE"
+      HAD=$(git rev-parse --verify --quiet "refs/tags/$RELEASE" || true)
+      FETCH=$(mktemp)
+      #  Braced: in zsh, "$RELEASE:refs/..." reads the :r as a modifier on
+      #  the parameter and eats it, leaving refs/tags/<name>efs/tags/<name>.
+      if ! git fetch origin --force \
+              "refs/tags/${RELEASE}:refs/tags/${RELEASE}" > "$FETCH" 2>&1
+      then
+         cat "$FETCH" >&2
+         rm -f "$FETCH"
+         echo "build-release.sh: could not fetch the release tagged" \
+              "$RELEASE, though origin listed it a moment ago" >&2
          exit 1
       fi
-   fi
-fi
+      rm -f "$FETCH"
+      NOW=$(git rev-parse --verify "refs/tags/$RELEASE")
+      WANTED=$(git rev-parse --verify "refs/tags/$RELEASE^{commit}")
+      ;;
+   branch)
+      say "fetching $RELEASE"
+      FETCH=$(mktemp)
+      if ! git fetch origin "refs/heads/${RELEASE}" > "$FETCH" 2>&1; then
+         cat "$FETCH" >&2
+         rm -f "$FETCH"
+         echo "build-release.sh: could not fetch the branch $RELEASE," \
+              "though origin listed it a moment ago" >&2
+         exit 1
+      fi
+      rm -f "$FETCH"
+      WANTED=$(git rev-parse --verify "FETCH_HEAD^{commit}")
+      echo ""
+      echo "$RELEASE is a branch, not a release: this builds its tip as"
+      echo "origin has it now, and picking the same name tomorrow will"
+      echo "build something else. The pin records the commit rather than"
+      echo "the name, so a later rebuild from the pin repeats this build."
+      ;;
+esac
 
 # Said out loud rather than passed over: a machine built yesterday and built
 # again today from the same release name has not built the same thing, and
@@ -231,8 +341,9 @@ rm -f "$TESTS"
 #  commit that does not build would send the next run at it again.
 cat > "$PIN" <<PINNED
 #  Written by build-release.sh. This machine is pinned to the commit named
-#  here and rebuilds it however the release tag moves. Name a release on the
-#  command line to move the pin, or delete this file to stop pinning.
+#  here and rebuilds it however the release tag moves. Run build-release.sh
+#  again and pick a release to move the pin, or delete this file to stop
+#  pinning.
 release $RELEASE
 commit  $(git rev-parse HEAD)
 ada_lib $(git -C ada_lib rev-parse HEAD)
@@ -267,10 +378,9 @@ Do not also run ./launch_mailer.sh: the boot daemon or the login agent, one
 or the other, or every reminder goes out twice.
 
 This checkout now has no branch checked out, and .release-built names the
-commit it was built at, so running this again rebuilds that same code however
-the release tag has moved. To take a newer release, name it:
-
-   ./build-release.sh release-YYYY-MM-DD
+commit it was built at. Run this again to build something else: the menu
+offers that pinned commit first, so Enter repeats exactly this build however
+the release tag has moved since.
 
 To see what is pinned without building:  ./build-release.sh --where
 To go back to the branch:  git checkout $BRANCH
