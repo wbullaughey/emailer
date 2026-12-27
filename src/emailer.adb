@@ -77,9 +77,13 @@ procedure Emailer is
    Emailer_Dir : constant String :=
      Ada.Environment_Variables.Value ("HOME", ".") & "/.emailer";
 
-   --  Where --tell saves the message it was given and --tell-redo finds it.
-   Tell_File   : constant String :=
-     Where_To_Write (Emailer_Dir & "/tell-message.txt");
+   --  Where --tell saves the message it was given and --tell-redo finds it:
+   --  the daemon's directory, ~/.emailer, so that a run by hand and the
+   --  daemon share the one message rather than each keeping its own, whoever
+   --  typed it last. A test run is the exception, keeping its copy beside
+   --  itself as it does every file it writes. The body is below, once
+   --  Test_Run is known; Usage names the file, so the declaration is here.
+   function Tell_File return String;
 
    --  Where --log writes what was sent: the emails in a page of their own
    --  and the texts in a file of lines.
@@ -914,6 +918,12 @@ procedure Emailer is
    --  apart from --dry-run, which says not to send at all: a test run does
    --  send, to the people on the test schedules.
    Test_Run       : Boolean := False;
+   --  The daemon's tell-message.txt for an ordinary run, shared with the
+   --  daemon; a test keeps its own beside the program, as Where_To_Write
+   --  puts every file a run by hand writes.
+   function Tell_File return String is
+     (if Test_Run then Where_To_Write (Emailer_Dir & "/tell-message.txt")
+      else Emailer_Dir & "/tell-message.txt");
    --  --log: keep a copy of every message that goes out, the emails in
    --  message.html -- a page, because a reminder is HTML and a browser
    --  shows it as the reader saw it -- and the texts in text.log. It
@@ -6221,9 +6231,19 @@ begin
    end if;
 
    --  The LOG row names the daemon's file; this run may not be the daemon.
+   --  A --tell or --tell-redo run keeps the named file all the same, unless
+   --  it is a test: telling the real congregation by hand belongs in the
+   --  daemon's own log, ~/.emailer/production-log.txt, so what the people
+   --  were told is recorded in the one place rather than in whatever
+   --  directory the run happened to start from. A test keeps its copy beside
+   --  itself, as every other file a test writes. Opening the named file only
+   --  reads it, so a hand run cannot disturb the daemon's record.
    declare
       Named : constant String := To_String (Log_Path);
-      Using : constant String := Where_To_Write (Named);
+      Using : constant String :=
+        (if (Tell or else Tell_Redo) and then not Test_Run
+         then Named
+         else Where_To_Write (Named));
    begin
       if Using /= Named then
          Log ("not the daemon, so sent reminders are recorded in " & Using
