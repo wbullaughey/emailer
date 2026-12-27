@@ -36,7 +36,7 @@ case "$SET" in
       TEST_SHEET="https://docs.google.com/spreadsheets/d/1LjYgHvyLM6cBY7i6lp_PSg_MmxO2tLKc7FnSLhBxv5g/edit?gid=2057161984#gid=2057161984"
       ;;
    cards)
-      TEST_SHEET="https://docs.google.com/spreadsheets/d/11wbFmXeR_YHKHKNd0W2dVIq1-P5jIvxMriCx-S-E4NE/edit?gid=1971351835#gid=1971351835"
+      TEST_SHEET="https://docs.google.com/spreadsheets/d/1erj0M_ld_XtFA0Iz-q0D12w8m2gvVBNVKKhC_qjNhjY/edit?gid=2057161984#gid=2057161984"
       ;;
    *)
       TEST_SHEET=""
