@@ -383,6 +383,40 @@ procedure Emailer is
       and then Ada.Strings.Fixed.Index (S, "@") < S'Last
       and then Ada.Strings.Fixed.Index (S, " ") = 0);
 
+   --  The Unicode direction marks -- U+202A .. U+202E and U+2066 .. U+2069
+   --  -- taken out, and nothing else. Copying a phone number out of Contacts
+   --  on a Mac or an iPhone wraps it in a pair of them, and the paste carries
+   --  them into the cell: the sheet shows (919) 564-6911 while the cell holds
+   --  three bytes more at each end. Nothing on the screen says so, so a row
+   --  that looks right is refused and the message naming the cell reads as
+   --  though the number itself were wrong. Dropping them lets such a cell
+   --  through; every other character still has to satisfy Looks_Like_Phone,
+   --  so a cell with real rubbish in it is refused as before.
+   function Without_Direction_Marks (S : String) return String is
+      Kept : String (1 .. S'Length);
+      Last : Natural := 0;
+      I    : Natural := S'First;
+   begin
+      while I <= S'Last loop
+         if I + 2 <= S'Last
+           and then S (I) = Character'Val (16#E2#)
+           and then ((S (I + 1) = Character'Val (16#80#)
+                        and then S (I + 2) in Character'Val (16#AA#)
+                                           .. Character'Val (16#AE#))
+                     or else (S (I + 1) = Character'Val (16#81#)
+                        and then S (I + 2) in Character'Val (16#A6#)
+                                           .. Character'Val (16#A9#)))
+         then
+            I := I + 3;   --  one mark, three bytes of UTF-8
+         else
+            Last := Last + 1;
+            Kept (Last) := S (I);
+            I := I + 1;
+         end if;
+      end loop;
+      return Kept (1 .. Last);
+   end Without_Direction_Marks;
+
    --  Enough digits for a number, and nothing but the punctuation people
    --  write numbers with, so a name is never mistaken for one.
    function Looks_Like_Phone (S : String) return Boolean is
@@ -1051,7 +1085,12 @@ procedure Emailer is
    is
       Person : constant String := Trim (To_String (Values (1)));
       Mail   : constant String := Trim (To_String (Values (2)));
-      Number : constant String := Trim (To_String (Values (3)));
+      --  The direction marks go before anything looks at the number, so
+      --  the stored Phone is clean too: it reaches people as
+      --  @_supervisor.phone_@, where an invisible pair would travel on
+      --  into the text message.
+      Number : constant String :=
+        Trim (Without_Direction_Marks (To_String (Values (3))));
    begin
       if Mail = "" then
          raise Usage_Error with
