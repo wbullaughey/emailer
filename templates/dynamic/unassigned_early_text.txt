@@ -1,1 +1,4 @@
-@_tab_@ on @_short_@ still needs someone. Please sign up on the schedule if you can. Reply STOP to stop texts.
+@_tab_@ on @_short_@ still needs someone. Please sign up on the schedule if you can.
+@@IF@@ @_test_@Template="@_template_location_@"@@ELSE@@Message sent by the automatic schedule program.@@END_IF@@
+Reply STOP to stop texts.
+

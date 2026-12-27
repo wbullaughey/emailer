@@ -3,3 +3,5 @@ Subject: Can you sell grocery cards on @_date_@?
 If you can sell the cards on @_date_@ please check the box on the substitues tab
 in the column Available to Substitute and your row.
 Thank you, @_manager_name_@
+@@IF@@ @_test_@Template="@_template_location_@"@@ELSE@@Message sent by the automatic schedule program.@@END_IF@@
+
