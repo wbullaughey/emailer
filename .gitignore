@@ -56,8 +56,10 @@ slickedit/*
 # One-off --tell messages, kept on the Mac only: tell.txt, and
 # tell-message.txt, which --tell writes and --tell-redo reads. The latter is
 # whatever was last sent or is about to be, not a fixture, so it stays out of
-# the repository; the global *.txt rule covers them both.
+# the repository. Both are named here rather than left to a global *.txt
+# rule, which is not in force on every machine.
 tell.txt
+tell-message.txt
 
 # The templates, in the repository: one tree, templates/, used by every
 # schedule, with a dynamic and a static subfolder. They were kept local when
