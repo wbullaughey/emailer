@@ -25,8 +25,8 @@
 # HEAD), so nothing drifts as the branch moves on either. The last line says
 # how to return to a branch.
 RELEASE=${1:-}
-PINNED_TO=release-2026-12-25            # until .release-built says otherwise
-BRANCH=template-12-16-2026              # only for the advice at the end
+PINNED_TO=release-2026-12-27            # until .release-built says otherwise
+BRANCH=MultiSchedule                    # the fallback fetch, and the advice
 PIN=.release-built
 set -e
 cd "${0:A:h}"
@@ -242,7 +242,7 @@ echo "ada_lib   $(git -C ada_lib rev-parse --short HEAD)"
 echo "built at  $(grep -o '"[^"]*"' src/build_info.adb | tr -d '"')"
 echo "binary    $(ls -l bin/emailer | awk '{print $5, $6, $7, $8}')"
 
-cat <<'NEXT'
+cat <<NEXT
 
 Nothing has been installed. Before ./install-daemon.sh, check what the
 daemon on this machine has been running as:
@@ -266,8 +266,8 @@ This checkout now has no branch checked out, and .release-built names the
 commit it was built at, so running this again rebuilds that same code however
 the release tag has moved. To take a newer release, name it:
 
-   ./build-release.sh release-2026-12-25
+   ./build-release.sh release-YYYY-MM-DD
 
 To see what is pinned without building:  ./build-release.sh --where
-To go back to the branch:  git checkout template-12-16-2026
+To go back to the branch:  git checkout $BRANCH
 NEXT
