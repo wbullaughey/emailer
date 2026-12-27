@@ -3,9 +3,14 @@
 # test-tell.sh, never run on its own, so it has no shebang and never exits:
 # the caller keeps control even when a secret is missing.
 #
-# Secrets come from the login Keychain, or from files in ~/.emailer when this
-# runs at boot, where the Keychain is still locked. A value already in the
-# environment always wins, so a caller can override one for a single run.
+# Secrets come from files in ~/.emailer, the store the daemon reads: the Gmail
+# app password from gmail_app_password and the Twilio auth token from
+# twilio_auth_token, each mode 600. The files are read outright, over anything
+# of the same name already in the environment, so a stale password exported
+# from a login profile cannot stand in for the one the daemon sends with. A
+# missing file leaves whatever was there rather than clearing it, and the
+# program reports a secret it still has not got. However a run is started, by
+# hand or by the daemon, it signs in with the same files.
 
 # The production Scheduler, which run-emailer.sh drives. Every other setting
 # comes from the Options tab of the Scheduler and of the schedules it lists.
@@ -43,31 +48,17 @@ esac
 
 export GOOGLE_APPLICATION_CREDENTIALS="$HOME/.emailer/service-account.json"
 
-# The Twilio auth token comes from the login Keychain, or
-# ~/.emailer/twilio_auth_token. Finding the Keychain entry needs the account
-# SID, read from a file because GitHub treats it as a secret and it must not be
-# hardcoded. The SID is not exported: the program takes its own from TWILIO_SID
-# on the Scheduler's Options tab.
-if [ -z "$TWILIO_AUTH_TOKEN" ] && [ -r "$HOME/.emailer/twilio_sid" ]; then
-   TWILIO_SID=$(tr -d '[:space:]' < "$HOME/.emailer/twilio_sid")
-   TWILIO_AUTH_TOKEN=$(security find-generic-password -s emailer-twilio \
-                       -a "$TWILIO_SID" -w 2> /dev/null)
-   if [ -z "$TWILIO_AUTH_TOKEN" ] && [ -r "$HOME/.emailer/twilio_auth_token" ]
-   then
-      TWILIO_AUTH_TOKEN=$(tr -d '[:space:]' < "$HOME/.emailer/twilio_auth_token")
-   fi
+# The Twilio auth token comes from ~/.emailer/twilio_auth_token, read outright.
+# The account SID it is paired with is the program's own, taken from TWILIO_SID
+# on the Scheduler's Options tab, so it is not read here.
+if [ -r "$HOME/.emailer/twilio_auth_token" ]; then
+   TWILIO_AUTH_TOKEN=$(tr -d '[:space:]' < "$HOME/.emailer/twilio_auth_token")
 fi
 export TWILIO_AUTH_TOKEN
 
-# The Gmail app password comes from the login Keychain, or
-# ~/.emailer/gmail_app_password.
-if [ -z "$GMAIL_APP_PASSWORD" ]; then
-   GMAIL_APP_PASSWORD=$(security find-generic-password -s emailer-gmail \
-                        -a wayne-bu@ucwc-pa.org -w 2> /dev/null)
-   if [ -z "$GMAIL_APP_PASSWORD" ] && [ -r "$HOME/.emailer/gmail_app_password" ]
-   then
-      GMAIL_APP_PASSWORD=$(tr -d '[:space:]' < "$HOME/.emailer/gmail_app_password")
-   fi
+# The Gmail app password comes from ~/.emailer/gmail_app_password, read outright.
+if [ -r "$HOME/.emailer/gmail_app_password" ]; then
+   GMAIL_APP_PASSWORD=$(tr -d '[:space:]' < "$HOME/.emailer/gmail_app_password")
 fi
 export GMAIL_APP_PASSWORD
 
