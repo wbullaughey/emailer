@@ -14,7 +14,9 @@ if [ ! -f "$PLIST" ]; then
    exit 1
 fi
 
-echo "Restarting the emailer daemon (this asks for your password)..."
+echo "Restarting the emailer daemon (this may ask for your password,"\
+     "unless a command just before it asked and sudo still has the"\
+     "answer)..."
 
 # Start the log afresh, as late as this can be done: the file then holds the
 # run about to start and nothing earlier, and launchd creates it again as it
