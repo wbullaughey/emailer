@@ -26,11 +26,36 @@ package Twilio_Sms is
    --  Convenience wrapper: "" when the number cannot be read.
    function To_E164 (Number : String) return String;
 
+   --  What following a text's delivery cost. Twilio answers 2xx as soon as
+   --  it has taken a message, long before the carrier says whether it
+   --  arrived, so Send asks again every couple of seconds until it is told
+   --  or gives up; that waiting is most of the time a text takes, and a run
+   --  that seems slow is this and not the sending.
+   --
+   --  Checks is how many times Twilio was asked, nought when it was never
+   --  asked at all -- no sid came back to follow. Confirmed says it answered
+   --  "delivered"; unconfirmed is the ordinary end of it, many carriers
+   --  never sending a receipt, and is not a failure: a text Twilio could not
+   --  deliver raises Sms_Error instead.
+   type Delivery_Report is record
+      Checks    : Natural := 0;
+      Confirmed : Boolean := False;
+   end record;
+
    procedure Send
      (Account_Sid : String;
       Auth_Token  : String;
       Sender      : String;   --  MG… messaging service, or +1… number
       To_Number   : String;   --  +1…
+      Message     : String;
+      Report      : out Delivery_Report);
+
+   --  For a caller with nothing to say about the waiting.
+   procedure Send
+     (Account_Sid : String;
+      Auth_Token  : String;
+      Sender      : String;
+      To_Number   : String;
       Message     : String);
 
 end Twilio_Sms;

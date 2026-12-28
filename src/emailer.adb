@@ -417,6 +417,37 @@ procedure Emailer is
       return Kept (1 .. Last);
    end Without_Direction_Marks;
 
+   --  What following a text's delivery cost, said after the text has gone.
+   --  Twilio answers as soon as it has taken a message and says nothing then
+   --  about whether it arrived, so the program asks again every couple of
+   --  seconds until it is told or gives up. That waiting is most of the time
+   --  a text takes: five retries is about ten seconds, and a run that seems
+   --  slow on the texts is this rather than the sending. Said out loud so
+   --  the cost is visible where it is paid, and so a number that is quietly
+   --  never confirmed can be told from one that is.
+   function Delivery_Note (Report : Twilio_Sms.Delivery_Report) return String
+   is
+      --  The first ask is not a retry: a text confirmed straight away cost
+      --  none, and the retries are the asks that had to follow it.
+      Retries : constant Natural :=
+        (if Report.Checks = 0 then 0 else Report.Checks - 1);
+      Count   : constant String :=
+        Ada.Strings.Fixed.Trim (Natural'Image (Retries), Ada.Strings.Left)
+        & (if Retries = 1 then " retry" else " retries");
+   begin
+      if Report.Checks = 0 then
+         return " (Twilio returned no id, so delivery was not followed)";
+      elsif Report.Confirmed and then Retries = 0 then
+         return " (delivered, confirmed with no retries)";
+      elsif Report.Confirmed then
+         return " (delivered, confirmed after " & Count & ")";
+      elsif Retries = 0 then
+         return " (taken by Twilio, still unconfirmed, not retried)";
+      else
+         return " (taken by Twilio, still unconfirmed after " & Count & ")";
+      end if;
+   end Delivery_Note;
+
    --  Enough digits for a number, and nothing but the punctuation people
    --  write numbers with, so a name is never mistaken for one.
    function Looks_Like_Phone (S : String) return Boolean is
@@ -2515,13 +2546,19 @@ procedure Emailer is
                Show_Body;   --  a text has no subject; this is all of it
             else
                Log (Tab & ": texting " & To_Name & " " & Number);
-               Twilio_Sms.Send
-                 (Account_Sid => To_String (Twilio_Sid),
-                  Auth_Token  => To_String (Twilio_Token),
-                  Sender      => To_String (Twilio_Sender),
-                  To_Number   => Number,
-                  Message     => Body_Text);
-               Log (Tab & ": texted " & To_Name & " " & Number);
+               declare
+                  Report : Twilio_Sms.Delivery_Report;
+               begin
+                  Twilio_Sms.Send
+                    (Account_Sid => To_String (Twilio_Sid),
+                     Auth_Token  => To_String (Twilio_Token),
+                     Sender      => To_String (Twilio_Sender),
+                     To_Number   => Number,
+                     Message     => Body_Text,
+                     Report      => Report);
+                  Log (Tab & ": texted " & To_Name & " " & Number
+                       & Delivery_Note (Report));
+               end;
             end if;
             --  Listed whether it was sent or only described, so that the
             --  tally counts it and the sent log keeps the order in which
@@ -3170,6 +3207,8 @@ procedure Emailer is
                         Log ("would text " & To_Name & " " & Number);
                         Texts := Texts + 1;
                      else
+                        declare
+                           Report : Twilio_Sms.Delivery_Report;
                         begin
                            Twilio_Sms.Send
                              (Account_Sid => To_String (Twilio_Sid),
@@ -3179,8 +3218,10 @@ procedure Emailer is
                               --  A text has no subject line, so lead the body
                               --  with it.
                               Message     => To_String (Subject) & ASCII.LF
-                                             & To_String (Message));
-                           Log ("texted " & To_Name & " " & Number);
+                                             & To_String (Message),
+                              Report      => Report);
+                           Log ("texted " & To_Name & " " & Number
+                                & Delivery_Note (Report));
                            Texts := Texts + 1;
                         exception
                            when E : Twilio_Sms.Sms_Error

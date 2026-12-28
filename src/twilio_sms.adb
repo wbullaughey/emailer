@@ -80,13 +80,18 @@ package body Twilio_Sms is
    --  success; a message still "queued"/"sending"/"sent" after the last poll
    --  is left alone, since many carriers never send a delivery receipt.
    procedure Check_Delivery
-     (Account_Sid : String; Auth_Token : String; Message_Sid : String)
+     (Account_Sid : String; Auth_Token : String; Message_Sid : String;
+      Report      : out Delivery_Report)
    is
       use External_Tools;
       Url : constant String :=
         Api & Account_Sid & "/Messages/" & Message_Sid & ".json";
    begin
+      Report := (Checks => 0, Confirmed => False);
       for Attempt in 1 .. Poll_Attempts loop
+         --  Counted before the asking, so a reply that cannot be read or
+         --  never comes still says how long was spent waiting for it.
+         Report.Checks := Attempt;
          declare
             Reply : Http_Response;
          begin
@@ -102,6 +107,7 @@ package body Twilio_Sms is
                  Doc.Member_Text (Doc.Root, "status", "");
             begin
                if Status = "delivered" then
+                  Report.Confirmed := True;
                   return;
                elsif Status = "undelivered" or else Status = "failed" then
                   declare
@@ -135,7 +141,8 @@ package body Twilio_Sms is
       Auth_Token  : String;
       Sender      : String;
       To_Number   : String;
-      Message     : String)
+      Message     : String;
+      Report      : out Delivery_Report)
    is
       use External_Tools;
 
@@ -152,6 +159,9 @@ package body Twilio_Sms is
          & "data-urlencode = " & Config_Quote ("To=" & To_Number) & LF
          & "data-urlencode = " & Config_Quote ("Body=" & Message) & LF);
    begin
+      --  Set before anything can raise, so a caller that reports the waiting
+      --  after a failure reports nought rather than whatever was there.
+      Report := (Checks => 0, Confirmed => False);
       if Reply.Status in 500 .. 599 then
          raise Sms_Unavailable with
            "Twilio is unavailable (HTTP" & Natural'Image (Reply.Status)
@@ -169,7 +179,7 @@ package body Twilio_Sms is
          Sid : constant String := Doc.Member_Text (Doc.Root, "sid", "");
       begin
          if Sid /= "" then
-            Check_Delivery (Account_Sid, Auth_Token, Sid);
+            Check_Delivery (Account_Sid, Auth_Token, Sid, Report);
          end if;
       exception
          when Json_Lite.Json_Error =>
@@ -183,6 +193,18 @@ package body Twilio_Sms is
    exception
       when E : External_Tools.Tool_Error =>
          raise Sms_Unavailable with Ada.Exceptions.Exception_Message (E);
+   end Send;
+
+   procedure Send
+     (Account_Sid : String;
+      Auth_Token  : String;
+      Sender      : String;
+      To_Number   : String;
+      Message     : String)
+   is
+      Ignored : Delivery_Report;
+   begin
+      Send (Account_Sid, Auth_Token, Sender, To_Number, Message, Ignored);
    end Send;
 
 end Twilio_Sms;
