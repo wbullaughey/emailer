@@ -5,6 +5,12 @@
 #
 # This sends for real, to the people on the test schedules.
 #
+# The program is run from the test directory, as ../bin/emailer, so that
+# everything it writes lands there rather than beside the sources. A run that
+# is not the daemon keeps each file's name and writes it in the directory it
+# was started from, so the sent log and the copies --log keeps all land in
+# test/, and emptying that directory is enough to make a run stand on its own.
+#
 # The arguments are sorted by their first character, in whatever order they
 # come: each one starting with a hyphen is an option for bin/emailer and is
 # collected in OPTIONS, and the one that does not names the set of test
@@ -41,22 +47,31 @@ for argument in "$@"; do
 done
 source ./emailer-env.sh "$SCHEDULES" || exit 1
 
-# Clear the test's sent log each run, so reminders already sent are shown again.
-# The LOG row of the test Scheduler names a file in ~/.emailer, which belongs
-# to the daemon; a run that is not the daemon keeps the name and writes it
-# here instead, in the directory the program was started from, so this is the
-# file to clear. ~/.emailer must not be touched from here at all: the
-# daemon's record of what it has sent lives there.
-SENT_LOG=./multi-log.txt
-rm -f "$SENT_LOG"
+# Where the program is run from, and so where every file it writes lands.
+TEST_DIR="$PWD/test"
+mkdir -p "$TEST_DIR" || exit 1
+cd "$TEST_DIR" || exit 1
 
-# What --log writes, cleared for the same reason: each run is to be read on
-# its own, and a page added to run after run buries the one just sent under
-# the ones before it. They are only written when --log is given, and rm -f
-# on a file that is not there says nothing. Same rule about ~/.emailer: these
-# are the copies in the directory the program is started from, not the
-# daemon's.
-rm -f ./message.html ./text.log
+# Clear the directory, so each run is read on its own: reminders already sent
+# are shown again, and the page --log writes is not buried under the ones sent
+# before it. Everything is deleted rather than named files, because the sent
+# log's name comes from the test Scheduler's LOG row and this script cannot
+# know it -- naming ./multi-log.txt here missed static-log.txt entirely, and
+# the run then resent nothing. Regular files only, and only at the top level,
+# so a subdirectory of fixtures is left as it is. ~/.emailer must not be
+# touched from here at all: the daemon's record of what it has sent lives
+# there. The guard is in case TEST_DIR is ever wrong: an empty cd would leave
+# the glob standing in the repository itself.
+[[ "${PWD:t}" == test ]] || { print -u2 "test.sh: not in the test directory, nothing deleted"; exit 1; }
+rm -f ./*(.DN)
+
+# The Options tab's FOLDER row names templates/ relative to the directory the
+# program was started from, and the templates are the repository's, one level
+# up. The daemon runs from the repository itself, so the row cannot be changed
+# to ../templates without breaking it; a link here leaves the sheet alone. It
+# is a link and not a regular file, so the clearing above leaves it, and it is
+# remade each run in case the directory was emptied by hand.
+ln -sfn ../templates templates
 
 # --test says in the templates that this is a test, as @_test_@, so a
 # template can keep a line to a test run: the path of the template itself,
@@ -64,4 +79,4 @@ rm -f ./message.html ./text.log
 # it would look like the real thing and quietly drop those lines. It does
 # not stop anything being sent; --dry-run is what does that.
 echo TEST_SHEET $TEST_SHEET
-bin/emailer "$TEST_SHEET" --once --test ${=OPTIONS}
+../bin/emailer "$TEST_SHEET" --once --test ${=OPTIONS}
