@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # Runs the emailer for launchd (see restart-emailer.sh), sending for real.
 # Secrets and the sheet URLs come from emailer-env.sh; it names the production
 # Scheduler sheet, and every other setting comes from its Options tab and those
@@ -20,7 +20,7 @@ EMAILER_NO_ACCESS_CHECK=1 source ./emailer-env.sh all || exit 1
 # would reach the people on them. EMAILER_OPTIONS is read here too, because
 # the program takes its options from there when the command line gives none,
 # and a refusal that only read the command line would be no refusal at all.
-for argument in "$@" ${=EMAILER_OPTIONS}; do
+for argument in "$@" $EMAILER_OPTIONS; do
    if [ "$argument" = "--test" ]; then
       echo "run-emailer.sh: --test is for test.sh; this sends to the real" \
            "schedules" >&2
@@ -50,7 +50,7 @@ done
 # place whichever of the two asked for it.
 if [ -n "$EMAILER_OPTIONS" ]; then
    SETTING=()
-   for argument in ${=EMAILER_OPTIONS}; do
+   for argument in $EMAILER_OPTIONS; do
       if [ "$argument" = "--log" ]; then
          SETTING+=("--log=$HOME/.emailer")
       else

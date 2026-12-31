@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # Runs the emailer once against the test Scheduler sheet. Secrets and the sheet
 # URLs come from emailer-env.sh; every other setting comes from the Options tab
 # of the test Scheduler and of the schedules it lists.
@@ -58,12 +58,13 @@ cd "$TEST_DIR" || exit 1
 # log's name comes from the test Scheduler's LOG row and this script cannot
 # know it -- naming ./multi-log.txt here missed static-log.txt entirely, and
 # the run then resent nothing. Regular files only, and only at the top level,
-# so a subdirectory of fixtures is left as it is. ~/.emailer must not be
+# so a subdirectory of fixtures is left as it is, and so is the templates
+# link below, which -type f does not match. ~/.emailer must not be
 # touched from here at all: the daemon's record of what it has sent lives
 # there. The guard is in case TEST_DIR is ever wrong: an empty cd would leave
 # the glob standing in the repository itself.
-[[ "${PWD:t}" == test ]] || { print -u2 "test.sh: not in the test directory, nothing deleted"; exit 1; }
-rm -f ./*(.DN)
+[[ "${PWD##*/}" == test ]] || { printf \'%s\n\' "test.sh: not in the test directory, nothing deleted" >&2; exit 1; }
+find . -maxdepth 1 -type f -delete
 
 # The Options tab's FOLDER row names templates/ relative to the directory the
 # program was started from, and the templates are the repository's, one level
@@ -79,4 +80,4 @@ ln -sfn ../templates templates
 # it would look like the real thing and quietly drop those lines. It does
 # not stop anything being sent; --dry-run is what does that.
 echo TEST_SHEET $TEST_SHEET
-../bin/emailer "$TEST_SHEET" --once --test ${=OPTIONS}
+../bin/emailer "$TEST_SHEET" --once --test $OPTIONS

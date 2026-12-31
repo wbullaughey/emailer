@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # Drives bin/emailer through the three time settings on a schedule's Options
 # tab -- UNASSIGNED_EARLY_DAYS, DAYS_BEFORE and HOURS_BEFORE -- by running it
 # at each moment where one of them begins to matter, and at the moment just
@@ -95,20 +95,20 @@ run_case() {
       $(( TODAY + date_offset * 86400 + at )) "+%Y-%m-%d %H:%M" 2>/dev/null)
 
    CASES=$(( CASES + 1 ))
-   print -r -- ""
-   print -r -- "=============================================================="
-   print -r -- "$CASES. $name"
-   print -r -- "   pretending it is $when"
-   print -r -- "   looking for: $looking_for"
-   print -r -- "   ./test.sh $SET --dry-run --due-now --date-offset=$date_offset --time-offset=$time_offset"
-   print -r -- "--------------------------------------------------------------"
+   printf '%s\n' ""
+   printf '%s\n' "=============================================================="
+   printf '%s\n' "$CASES. $name"
+   printf '%s\n' "   pretending it is $when"
+   printf '%s\n' "   looking for: $looking_for"
+   printf '%s\n' "   ./test.sh $SET --dry-run --due-now --date-offset=$date_offset --time-offset=$time_offset"
+   printf '%s\n' "--------------------------------------------------------------"
 
    output=$(./test.sh "$SET" --dry-run --due-now "--date-offset=$date_offset" \
       "--time-offset=$time_offset" 2>&1)
    if [ $? -ne 0 ]; then
       FAILED=$(( FAILED + 1 ))
-      print -r -- "$output" | sed 's/^/   /'
-      print -r -- "   ** the run itself failed **"
+      printf '%s\n' "$output" | sed 's/^/   /'
+      printf '%s\n' "   ** the run itself failed **"
       return
    fi
 
@@ -119,31 +119,31 @@ run_case() {
    # message is about: a Static schedule watches several jobs at once, each
    # on its own day of the week, and without the subject their messages are
    # one indistinguishable heap.
-   said=$(print -r -- "$output" | grep -E "would send|would text|would ask|already asked|nobody is scheduled|is covering|covered |would clear|would show|could not|Subject:|checked [0-9]+ (people|person)")
+   said=$(printf '%s\n' "$output" | grep -E "would send|would text|would ask|already asked|nobody is scheduled|is covering|covered |would clear|would show|could not|Subject:|checked [0-9]+ (people|person)")
    if [ -z "$said" ]; then
-      print -r -- "   (nothing at all)"
+      printf '%s\n' "   (nothing at all)"
    else
-      print -r -- "$said" | sed 's/^/   /'
+      printf '%s\n' "$said" | sed 's/^/   /'
    fi
 }
 
-print -r -- "the three time settings of the $SET schedule, as time goes by"
-print -r -- "   event:                 $EVENT at $EVENT_TIME, $DAYS_AWAY days from today"
-print -r -- "   UNASSIGNED_EARLY_DAYS: $EARLY_DAYS"
-print -r -- "   DAYS_BEFORE:           $DAYS_BEFORE"
-print -r -- "   HOURS_BEFORE:          $HOURS_BEFORE"
-print -r -- ""
-print -r -- "The three values must be what the schedule's Options tab says: the"
-print -r -- "program reads them from the sheet, and they are given here only to"
-print -r -- "work out which moments are worth trying. Nothing is sent."
-print -r -- ""
-print -r -- "A case can only show what the tab allows. DAYS_BEFORE and"
-print -r -- "HOURS_BEFORE are reminders to whoever is down for the date, so"
-print -r -- "they need somebody down for it; UNASSIGNED_EARLY_DAYS is the"
-print -r -- "warning that nobody is, so it needs a date nobody is down for --"
-print -r -- "and no date can be both at once. Point --event at a date that is"
-print -r -- "covered to try the two reminders, and at an empty one to try the"
-print -r -- "early warning and the substitutes' ask."
+printf '%s\n' "the three time settings of the $SET schedule, as time goes by"
+printf '%s\n' "   event:                 $EVENT at $EVENT_TIME, $DAYS_AWAY days from today"
+printf '%s\n' "   UNASSIGNED_EARLY_DAYS: $EARLY_DAYS"
+printf '%s\n' "   DAYS_BEFORE:           $DAYS_BEFORE"
+printf '%s\n' "   HOURS_BEFORE:          $HOURS_BEFORE"
+printf '%s\n' ""
+printf '%s\n' "The three values must be what the schedule's Options tab says: the"
+printf '%s\n' "program reads them from the sheet, and they are given here only to"
+printf '%s\n' "work out which moments are worth trying. Nothing is sent."
+printf '%s\n' ""
+printf '%s\n' "A case can only show what the tab allows. DAYS_BEFORE and"
+printf '%s\n' "HOURS_BEFORE are reminders to whoever is down for the date, so"
+printf '%s\n' "they need somebody down for it; UNASSIGNED_EARLY_DAYS is the"
+printf '%s\n' "warning that nobody is, so it needs a date nobody is down for --"
+printf '%s\n' "and no date can be both at once. Point --event at a date that is"
+printf '%s\n' "covered to try the two reminders, and at an empty one to try the"
+printf '%s\n' "early warning and the substitutes' ask."
 
 # UNASSIGNED_EARLY_DAYS: the early warning to everyone on the tab that nobody
 # has signed up for the date, and with it the start of the substitutes' ask.
@@ -155,9 +155,9 @@ if (( EARLY_DAYS > 0 )); then
       $EARLY_DAYS $EVENT_SECONDS \
       "the early warning, and the substitutes asked to cover the date"
 else
-   print -r -- ""
-   print -r -- "UNASSIGNED_EARLY_DAYS is 0: no early warning to try, and the"
-   print -r -- "substitutes are never asked, that being when the ask opens."
+   printf '%s\n' ""
+   printf '%s\n' "UNASSIGNED_EARLY_DAYS is 0: no early warning to try, and the"
+   printf '%s\n' "substitutes are never asked, that being when the ask opens."
 fi
 
 # DAYS_BEFORE: the reminder to whoever is down for the date, and the notice to
@@ -170,9 +170,9 @@ if (( DAYS_BEFORE > 0 )); then
       $DAYS_BEFORE $EVENT_SECONDS \
       "the reminder to whoever is down for the date, or the notice that nobody is"
 else
-   print -r -- ""
-   print -r -- "DAYS_BEFORE is 0: no reminder days ahead, so only the hours one"
-   print -r -- "goes out, and the unassigned notice has no day of its own."
+   printf '%s\n' ""
+   printf '%s\n' "DAYS_BEFORE is 0: no reminder days ahead, so only the hours one"
+   printf '%s\n' "goes out, and the unassigned notice has no day of its own."
 fi
 
 # HOURS_BEFORE: the second reminder, counted back from the event itself, which
@@ -185,9 +185,9 @@ if (( HOURS_BEFORE > 0 )); then
       0 $(( EVENT_SECONDS - HOURS_BEFORE * 3600 )) \
       "the second reminder, recorded apart from the DAYS_BEFORE one"
 else
-   print -r -- ""
-   print -r -- "HOURS_BEFORE is 0: no reminder on the day, whatever time the"
-   print -r -- "date cell carries."
+   printf '%s\n' ""
+   printf '%s\n' "HOURS_BEFORE is 0: no reminder on the day, whatever time the"
+   printf '%s\n' "date cell carries."
 fi
 
 # And past the event, which all three stop at.
@@ -195,6 +195,6 @@ run_case "half an hour after the event" \
    0 $(( EVENT_SECONDS + 1800 )) \
    "nothing for this date any more, and a substitute's cover cleared"
 
-print -r -- ""
-print -r -- "=============================================================="
-print -r -- "$CASES cases, none of which sent anything; $FAILED failed to run."
+printf '%s\n' ""
+printf '%s\n' "=============================================================="
+printf '%s\n' "$CASES cases, none of which sent anything; $FAILED failed to run."

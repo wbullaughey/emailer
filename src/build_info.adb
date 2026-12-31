@@ -4,7 +4,7 @@ package body Build_Info is
 
    function Built_At return String is
    begin
-      return "2026-12-31 15:29 EST";
+      return "2026-12-31 15:53 EST";
    end Built_At;
 
 end Build_Info;

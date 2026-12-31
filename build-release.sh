@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # Builds this checkout as a named release, exactly as it was built on the
 # machine the release was made on: the release's own commit, the ada_lib
 # commit its submodule gitlink pins, and nothing else of whatever the
@@ -39,7 +39,19 @@ PINNED_TO=release-2026-12-27            # until .release-built says otherwise
 BRANCH=MultiSchedule                    # the fallback fetch, and the advice
 PIN=.release-built
 set -e
-cd "${0:A:h}"
+#  zsh's ${0:A:h} followed a symlink to the script itself; dirname alone
+#  does not, and a link run from elsewhere would name the link's directory
+#  as the checkout. Follow the links by hand: readlink -f is GNU only.
+SELF="${BASH_SOURCE[0]}"
+while [ -L "$SELF" ]; do
+   TARGET="$(readlink -- "$SELF")"
+   case "$TARGET" in
+      /*) SELF="$TARGET" ;;
+      *)  SELF="$(dirname -- "$SELF")/$TARGET" ;;
+   esac
+done
+DIR="$(cd -- "$(dirname -- "$SELF")" > /dev/null 2>&1 && pwd -P)"
+cd "$DIR"
 
 say () { echo ""; echo "=== $* ==="; }
 
@@ -50,7 +62,7 @@ say () { echo ""; echo "=== $* ==="; }
 # empty list of releases, which says nothing about what is actually wrong.
 if ! git rev-parse --git-dir > /dev/null 2>&1 || [ ! -f emailer.gpr ]; then
    echo "build-release.sh: this builds the emailer checkout it is sitting" \
-        "in, and ${0:A:h} is not one. Copy the script into the checkout" \
+        "in, and $DIR is not one. Copy the script into the checkout" \
         "and run it from there" >&2
    exit 1
 fi
@@ -120,13 +132,20 @@ fi
 
 say "what origin has"
 LS=$(git ls-remote origin 2>/dev/null) || LS=
-TAGS=( ${(f)"$(printf '%s\n' "$LS" \
-                 | sed -n 's|.*refs/tags/\([^^]*\)$|\1|p' | sort -ru)"} )
-HEADS=( ${(f)"$(printf '%s\n' "$LS" \
-                  | sed -n 's|.*refs/heads/\(.*\)$|\1|p' | sort)"} )
-TAGS=( ${TAGS:#} )
-HEADS=( ${HEADS:#} )
-if [ ${#TAGS} -eq 0 ] && [ ${#HEADS} -eq 0 ]; then
+#  Read line by line rather than split on newlines: bash has no mapfile
+#  before version 4, and /bin/bash on a Mac is 3.2. Blank lines are dropped
+#  here, which is what the empty-element filter used to do.
+TAGS=()
+while IFS= read -r line; do
+   [ -n "$line" ] && TAGS+=("$line")
+done < <(printf '%s\n' "$LS" \
+           | sed -n 's|.*refs/tags/\([^^]*\)$|\1|p' | sort -ru)
+HEADS=()
+while IFS= read -r line; do
+   [ -n "$line" ] && HEADS+=("$line")
+done < <(printf '%s\n' "$LS" \
+           | sed -n 's|.*refs/heads/\(.*\)$|\1|p' | sort)
+if [ ${#TAGS[@]} -eq 0 ] && [ ${#HEADS[@]} -eq 0 ]; then
    echo "build-release.sh: origin lists neither a tag nor a branch, which" \
         "is usually no network or no key rather than an empty repository." \
         "git ls-remote origin will say which" >&2
@@ -153,25 +172,25 @@ if [ -n "$HELD" ]; then
    MOVED=
    PIN_AT=$(AT_ORIGIN "$HELD_RELEASE")
    if [ -n "$PIN_AT" ] && [ "$PIN_AT" != "$HELD" ]; then
-      MOVED="  ($HELD_RELEASE now names ${PIN_AT[1,7]})"
+      MOVED="  ($HELD_RELEASE now names ${PIN_AT:0:7})"
    fi
    echo ""
    N=$((N + 1)); KINDS+=(pin); NAMES+=("$HELD_RELEASE")
    printf "%3d) what this machine is pinned to: %s at %s%s\n" \
-          $N "$HELD_RELEASE" "${HELD[1,7]}" "$MOVED"
+          $N "$HELD_RELEASE" "${HELD:0:7}" "$MOVED"
 fi
-if [ ${#TAGS} -gt 0 ]; then
+if [ ${#TAGS[@]} -gt 0 ]; then
    echo ""
    echo "     releases, newest name first:"
-   for T in $TAGS; do
+   for T in "${TAGS[@]}"; do
       N=$((N + 1)); KINDS+=(tag); NAMES+=("$T")
       printf "%3d) %s\n" $N "$T"
    done
 fi
-if [ ${#HEADS} -gt 0 ]; then
+if [ ${#HEADS[@]} -gt 0 ]; then
    echo ""
    echo "     branches, whose tip is not a release:"
-   for B in $HEADS; do
+   for B in "${HEADS[@]}"; do
       N=$((N + 1)); KINDS+=(branch); NAMES+=("$B")
       printf "%3d) %s\n" $N "$B"
    done
@@ -185,12 +204,14 @@ if ! read PICK; then
    exit 1
 fi
 [ -z "$PICK" ] && PICK=1
-if [[ "$PICK" != <-> ]] || [ "$PICK" -lt 1 ] || [ "$PICK" -gt $N ]; then
+if [[ ! "$PICK" =~ ^[0-9]+$ ]] || [ "$PICK" -lt 1 ] \
+   || [ "$PICK" -gt $N ]; then
    echo "build-release.sh: \"$PICK\" is not one of 1 to $N" >&2
    exit 1
 fi
-KIND=${KINDS[$PICK]}
-RELEASE=${NAMES[$PICK]}
+#  bash counts array elements from zero, and the menu from one.
+KIND=${KINDS[$((PICK - 1))]}
+RELEASE=${NAMES[$((PICK - 1))]}
 
 MOVING=yes
 HAD=

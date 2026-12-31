@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # Stops the emailer daemon, and says so if it was not running.
 #
 # The daemon is /Library/LaunchDaemons/local.emailer.plist, which

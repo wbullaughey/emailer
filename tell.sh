@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # Sends a one-off message with --tell, typed at the terminal. The program
 # first asks whether every schedule is to hear it and, answered no, asks about
 # each one in turn; then it reads the subject line and the body, up to a blank
@@ -90,4 +90,4 @@ if [ "$MODE" = --tell ] && [ -s tell-message.txt ]; then
 fi
 
 echo "tell.sh: $MODE on $WHICH; the message is kept in tell-message.txt" >&2
-bin/emailer "$URL" $MODE $REAL ${=OPTIONS}
+bin/emailer "$URL" $MODE $REAL $OPTIONS

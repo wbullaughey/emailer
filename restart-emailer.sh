@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # Restarts the emailer daemon, or starts it if it was stopped, and shows what
 # it did.
 #

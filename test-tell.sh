@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/usr/bin/env bash
 # Test the --tell option: send a one-off message to everyone on the tabs, by
 # email, text or both as each person's Notification Preference asks, then exit.
 # Each person hears once even if they are on several tabs.
