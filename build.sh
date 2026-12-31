@@ -1,19 +1,69 @@
+#!/bin/zsh
+# Builds the program. The shebang is wanted because the staleness test below
+# uses zsh's glob qualifiers.
 cd "$(dirname "$0")" || exit 1
 source ~/.zshrc
 
-# Record when this build was made; emailer reports it in the status tab.
-built_at=$(date '+%Y-%m-%d %H:%M %Z')
-cat > src/build_info.ads <<ADS
---  Written by build.sh on every build; do not edit.
+# src/build_info.ads and src/build_info.adb are in the repository, so that a
+# clone builds by any route and not only through this script. That makes
+# rewriting them on every build a nuisance: the stamp in the body is the only
+# thing that ever changes, so every build left the file modified whether
+# anything had been compiled or not.
+#
+# The stamp cannot simply be frozen -- it is the whole point of the file, and
+# emailer reports it in the status tab, so a stamp that never moved would say
+# the program was built at a time it was not. Instead it is written only when
+# there is something to build: when the program is older than any source, or
+# is not there at all. A build with nothing to do leaves both files as they
+# are, and the stamp goes on saying when the program really was built.
+#
+# The spec never varies, so it is written only when it is missing or has
+# drifted from what belongs there -- and a spec that has to be written counts
+# as something to build, since the compiler will act on it.
+spec='--  Written by build.sh; do not edit. Kept in the repository so that a
+--  clone builds without this script.
 package Build_Info is
 
    --  When the program was built, for example "2026-10-27 13:20 EDT".
    function Built_At return String;
 
-end Build_Info;
-ADS
-cat > src/build_info.adb <<ADB
---  Written by build.sh on every build; do not edit.
+end Build_Info;'
+
+spec_differs=0
+if [[ ! -f src/build_info.ads ]] \
+   || ! print -r -- "$spec" | cmp -s - src/build_info.ads
+then
+   spec_differs=1
+fi
+
+stale=0
+if [[ ! -x bin/emailer || ! -f src/build_info.adb ]] || (( spec_differs )); then
+   stale=1
+else
+   for file in src/*.ad?(.N) ada_lib/**/*.ad?(.N) \
+               *.gpr(.N) ada_lib/**/*.gpr(.N) alire.toml(.N); do
+      #  build_info itself is this script's own output, not a reason to
+      #  stamp it again.
+      case "$file" in
+         src/build_info.ad?) continue ;;
+      esac
+      if [[ "$file" -nt bin/emailer ]]; then
+         stale=1
+         break
+      fi
+   done
+fi
+
+if (( spec_differs )); then
+   print -r -- "$spec" > src/build_info.ads
+fi
+
+if (( stale )); then
+   # Record when this build was made; emailer reports it in the status tab.
+   built_at=$(date '+%Y-%m-%d %H:%M %Z')
+   cat > src/build_info.adb <<ADB
+--  Written by build.sh; do not edit. Kept in the repository so that a
+--  clone builds without this script.
 package body Build_Info is
 
    function Built_At return String is
@@ -23,5 +73,9 @@ package body Build_Info is
 
 end Build_Info;
 ADB
+   print -r -- "build_info stamped $built_at"
+else
+   print -r -- "nothing to build, so build_info is left as it is"
+fi
 
 alr build
