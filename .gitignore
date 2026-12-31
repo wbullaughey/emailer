@@ -18,9 +18,12 @@ test_emailer
 message.html
 text.log
 
-# Written by build.sh on every build
-src/build_info.ads
-src/build_info.adb
+# src/build_info.ads and src/build_info.adb were ignored here as build.sh
+# writes them on every build. They are kept in the repository instead:
+# emailer and test_emailer both "with" Build_Info, so a fresh clone cannot be
+# built by any other route -- alr build, gprbuild or SlickEdit -- without
+# them. build.sh still overwrites both, so the stamp in build_info.adb shows
+# up as a local change once the program has been rebuilt.
 
 # Written by build-release.sh, which is itself in the repository: this names
 # the release and the commit the machine was last built at, so a later run
