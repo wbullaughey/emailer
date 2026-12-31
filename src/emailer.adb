@@ -30,6 +30,7 @@ with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Ada_Lib.OS;
 with Ada_Lib.Sheet;
+with Ada_Lib.Trace;
 with Build_Info;
 with Gmail_Smtp;
 with Twilio_Sms;
@@ -312,6 +313,11 @@ procedure Emailer is
            & " it has gone, so one the server refused is not there, and a"
            & " dry run writes nothing. This is not the Options tab's LOG"
            & " row, which places the log of what the program did");
+      Say ("  --trace            say, as each message is about to go out,"
+           & " where in the program it is being sent from and who it is"
+           & " for. For following a run that sends nothing, or sends the"
+           & " wrong thing: the lines go to standard output and nothing"
+           & " about what is sent changes");
       Say ("  --date-offset=N    run as though it were N days from now, to"
            & " try a schedule out against dates that have not come. Negative"
            & " goes back. Everything the program does with a date or a time"
@@ -996,6 +1002,10 @@ procedure Emailer is
    --  nothing. --log=DIR puts the two in DIR instead. Not the Options
    --  tab's LOG row, which places the console log of what the program did.
    Log_Messages   : Boolean := False;
+   --  --trace: say where in the program each message is being sent from as
+   --  it goes out. It is passed to Ada_Lib.Trace.Log_Here as its Enable, so
+   --  the calls stand in every build and say nothing until this is given.
+   Trace          : Boolean := False;
    --  --date-offset and --time-offset: what this run is to take the date and
    --  the time to be, as a number of days and a time within the day, either
    --  of them negative to go back. They are for trying a schedule out
@@ -1829,6 +1839,8 @@ procedure Emailer is
                Once := True;
             elsif A = "--test" then
                Test_Run := True;
+            elsif A = "--trace" then
+               Trace := True;
             elsif A = "--log" then
                Log_Messages := True;
             elsif Matches (A, "--log") then
@@ -2398,6 +2410,10 @@ procedure Emailer is
       if Posted.Is_Empty and then Notes.Is_Empty then
          return;
       end if;
+      Ada_Lib.Trace.Log_Here
+        (Trace, "sending" & Natural'Image (Natural (Posted.Length))
+         & " held message(s) and" & Natural'Image (Natural (Notes.Length))
+         & " note(s)");
       Gmail_Smtp.Send_Held;
       for Item of Posted loop
          declare
@@ -2546,6 +2562,10 @@ procedure Emailer is
                Show_Body;   --  a text has no subject; this is all of it
             else
                Log (Tab & ": texting " & To_Name & " " & Number);
+               Ada_Lib.Trace.Log_Here
+                 (Trace, "text to " & To_Name & " " & Number & " for " & Tab
+                  & " on " & Schedule_Dates.Long_Image (Date)
+                  & (if Job = "" then "" else ", job " & Job));
                declare
                   Report : Twilio_Sms.Delivery_Report;
                begin
@@ -2597,6 +2617,10 @@ procedure Emailer is
       else
          Log (Tab & ": sending to " & To_Name & " <" & Address & ">: "
               & Subject);
+         Ada_Lib.Trace.Log_Here
+           (Trace, "email held for " & To_Name & " <" & Address & "> for "
+            & Tab & " on " & Schedule_Dates.Long_Image (Date)
+            & (if Job = "" then "" else ", job " & Job));
          --  Held, not sent: Deliver_Posted sends the lot over one
          --  connection and says then whether this one got through.
          Posted.Append
@@ -2708,6 +2732,8 @@ procedure Emailer is
             if Sent.Contains (Key) then
                return;
             end if;
+            Ada_Lib.Trace.Log_Here
+              (Trace, "problem report by email to " & To_Address);
             Gmail_Smtp.Send
               (Login_Address => Login_Account,
                From_Name    => To_String (Manager_Name),
@@ -2738,6 +2764,9 @@ procedure Emailer is
               and then not Sent.Contains (Text_Key)
             then
                begin
+                  Ada_Lib.Trace.Log_Here
+                    (Trace, "problem report by text to "
+                     & To_String (Alert_Phone));
                   Twilio_Sms.Send
                     (Account_Sid => To_String (Twilio_Sid),
                      Auth_Token  => To_String (Twilio_Token),
@@ -2868,6 +2897,8 @@ procedure Emailer is
       then
          return;
       end if;
+      Ada_Lib.Trace.Log_Here
+        (Trace, "crash notice to " & To_String (Failure_Address));
       Gmail_Smtp.Send
         (Login_Address => Login_Account,
          From_Name    => To_String (Manager_Name),
@@ -2898,6 +2929,8 @@ procedure Emailer is
       then
          return;
       end if;
+      Ada_Lib.Trace.Log_Here
+        (Trace, "startup note to " & To_String (Start_Notice_Address));
       Notes.Append
         ((Mail  => Hold_Note
                      ("emailer started on " & Host_Name,
@@ -2940,6 +2973,8 @@ procedure Emailer is
       then
          return;
       end if;
+      Ada_Lib.Trace.Log_Here
+        (Trace, "still-running note to " & To_String (Alert_Address));
       Notes.Append
         ((Mail  => Hold_Note
                      ("emailer is running",
@@ -3182,6 +3217,9 @@ procedure Emailer is
                         Emails := Emails + 1;
                      else
                         begin
+                           Ada_Lib.Trace.Log_Here
+                             (Trace, "told message by email to " & To_Name
+                              & " " & Address);
                            Gmail_Smtp.Send
                              (Login_Address => Login_Account,
                               From_Name    => To_String (Manager_Name),
@@ -3210,6 +3248,9 @@ procedure Emailer is
                         declare
                            Report : Twilio_Sms.Delivery_Report;
                         begin
+                           Ada_Lib.Trace.Log_Here
+                             (Trace, "told message by text to " & To_Name
+                              & " " & Number);
                            Twilio_Sms.Send
                              (Account_Sid => To_String (Twilio_Sid),
                               Auth_Token  => To_String (Twilio_Token),
@@ -3496,6 +3537,8 @@ procedure Emailer is
                if Dry_Run then
                   Log ("would ask " & Address & " to fill in the form again");
                else
+                  Ada_Lib.Trace.Log_Here
+                    (Trace, "form-mismatch note to " & Address);
                   Gmail_Smtp.Send
                     (Login_Address => Login_Account,
                      From_Name    => To_String (Manager_Name),
@@ -5942,6 +5985,8 @@ procedure Emailer is
                  & " (" & Each.Mode'Image & ")" & ASCII.LF);
       end loop;
 
+      Ada_Lib.Trace.Log_Here
+        (Trace, "system startup note to " & To_String (System_Address));
       Notes.Append
         ((Mail  => Gmail_Smtp.Hold
             (Login_Address => System_Login,
@@ -6028,6 +6073,9 @@ procedure Emailer is
             Append (Watched, "  " & To_String (Each.Name)
                     & " (" & Each.Mode'Image & ")" & ASCII.LF);
          end loop;
+         Ada_Lib.Trace.Log_Here
+           (Trace, "system still-running note to "
+            & To_String (System_Address));
          Notes.Append
            ((Mail  => Gmail_Smtp.Hold
                (Login_Address => System_Login,
