@@ -2411,9 +2411,9 @@ procedure Emailer is
          return;
       end if;
       Ada_Lib.Trace.Log_Here
-        (Trace, "sending" & Natural'Image (Natural (Posted.Length))
-         & " held message(s) and" & Natural'Image (Natural (Notes.Length))
-         & " note(s)");
+        (Trace, (if Dry_Run then "tallying" else "sending")
+         & Natural'Image (Natural (Posted.Length)) & " message(s) and"
+         & Natural'Image (Natural (Notes.Length)) & " note(s)");
       Gmail_Smtp.Send_Held;
       for Item of Posted loop
          declare
@@ -2559,6 +2559,11 @@ procedure Emailer is
                Log (Tab & ": would text on "
                     & Schedule_Dates.Long_Image (Send_Day) & " to " & To_Name
                     & " " & Number);
+               Ada_Lib.Trace.Log_Here
+                 (Trace, "would text " & To_Name & " " & Number & " for "
+                  & Tab & " on " & Schedule_Dates.Long_Image (Date)
+                  & (if Job = "" then "" else ", job " & Job)
+                  & ", going out " & Schedule_Dates.Long_Image (Send_Day));
                Show_Body;   --  a text has no subject; this is all of it
             else
                Log (Tab & ": texting " & To_Name & " " & Number);
@@ -2601,6 +2606,11 @@ procedure Emailer is
       if Dry_Run then
          Log (Tab & ": would send on " & Schedule_Dates.Long_Image (Send_Day)
               & " to " & To_Name & " <" & Address & ">");
+         Ada_Lib.Trace.Log_Here
+           (Trace, "would email " & To_Name & " <" & Address & "> for "
+            & Tab & " on " & Schedule_Dates.Long_Image (Date)
+            & (if Job = "" then "" else ", job " & Job)
+            & ", going out " & Schedule_Dates.Long_Image (Send_Day));
          Ada.Text_IO.Put_Line ("    Subject: " & Subject);
          Show_Body;
          Posted.Append
@@ -3214,6 +3224,9 @@ procedure Emailer is
                      Emailed.Insert (Lower);
                      if Dry_Run then
                         Log ("would email " & To_Name & " " & Address);
+                        Ada_Lib.Trace.Log_Here
+                          (Trace, "would tell " & To_Name & " " & Address
+                           & " by email");
                         Emails := Emails + 1;
                      else
                         begin
@@ -3243,6 +3256,9 @@ procedure Emailer is
                      Texted.Insert (Number);
                      if Dry_Run then
                         Log ("would text " & To_Name & " " & Number);
+                        Ada_Lib.Trace.Log_Here
+                          (Trace, "would tell " & To_Name & " " & Number
+                           & " by text");
                         Texts := Texts + 1;
                      else
                         declare
@@ -3536,6 +3552,9 @@ procedure Emailer is
             then
                if Dry_Run then
                   Log ("would ask " & Address & " to fill in the form again");
+                  Ada_Lib.Trace.Log_Here
+                    (Trace, "would send the form-mismatch note to "
+                     & Address);
                else
                   Ada_Lib.Trace.Log_Here
                     (Trace, "form-mismatch note to " & Address);
