@@ -11,6 +11,15 @@ package External_Tools is
 
    Tool_Error : exception;
 
+   --  --trace: say when curl is started and when it comes back. A transfer
+   --  that never answers is where a run stops dead, and the program cannot
+   --  say so from the far side of the call, so it says it from this side.
+   --  What is never said is the config: it carries the app password and the
+   --  Twilio token, which is why curl is given it on standard input in the
+   --  first place. Emailer's --trace flag renames this, so there is one
+   --  flag and not two to keep in step.
+   Trace : Boolean := False;
+
    --  Value as a quoted string for a curl config file.
    function Config_Quote (Value : String) return String;
 

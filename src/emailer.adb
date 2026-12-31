@@ -32,6 +32,7 @@ with Ada_Lib.OS;
 with Ada_Lib.Sheet;
 with Ada_Lib.Trace;
 with Build_Info;
+with External_Tools;
 with Gmail_Smtp;
 with Twilio_Sms;
 with Reminder_Due;
@@ -1003,9 +1004,12 @@ procedure Emailer is
    --  tab's LOG row, which places the console log of what the program did.
    Log_Messages   : Boolean := False;
    --  --trace: say where in the program each message is being sent from as
-   --  it goes out. It is passed to Ada_Lib.Trace.Log_Here as its Enable, so
-   --  the calls stand in every build and say nothing until this is given.
-   Trace          : Boolean := False;
+   --  it goes out, and which step of a check it is in. It is passed to
+   --  Ada_Lib.Trace.Log_Here as its Enable, so the calls stand in every
+   --  build and say nothing until this is given. It lives in External_Tools
+   --  and is renamed here: curl is where a run stops dead, and one flag
+   --  that both this and External_Tools read cannot fall out of step.
+   Trace          : Boolean renames External_Tools.Trace;
    --  --date-offset and --time-offset: what this run is to take the date and
    --  the time to be, as a number of days and a time within the day, either
    --  of them negative to go back. They are for trying a schedule out
@@ -2415,6 +2419,7 @@ procedure Emailer is
          & Natural'Image (Natural (Posted.Length)) & " message(s) and"
          & Natural'Image (Natural (Notes.Length)) & " note(s)");
       Gmail_Smtp.Send_Held;
+      Ada_Lib.Trace.Log_Here (Trace, "the batch came back");
       for Item of Posted loop
          declare
             Tab     : constant String := To_String (Item.Tab);
@@ -2675,6 +2680,8 @@ procedure Emailer is
         "written by the emailer program, built " & Build_Info.Built_At;
       New_Row      : Boolean;
    begin
+      Ada_Lib.Trace.Log_Here
+        (Trace, "read the " & To_String (Status_Tab) & " tab for " & Tab);
       for R in 1 .. Row_Count (Data) loop
          if Trim (Cell (Data, R, 1)) = Tab then
             Row := R;
@@ -2690,6 +2697,8 @@ procedure Emailer is
       if New_Row or else Trim (Cell (Data, Row, 3)) /= Note_Text then
          Write (Status, Row, 3, Note_Text);
       end if;
+      Ada_Lib.Trace.Log_Here
+        (Trace, "wrote the " & To_String (Status_Tab) & " tab for " & Tab);
    exception
       when E : others =>
          Log (Tab & ": could not update the """ & To_String (Status_Tab)
@@ -6238,6 +6247,7 @@ procedure Emailer is
       Book : constant Ada_Lib.Sheet.Spreadsheet_Type :=
         Ada_Lib.Sheet.Open (To_String (Url));
    begin
+      Ada_Lib.Trace.Log_Here (Trace, "opened " & To_String (Url));
       Schedule_Emails.Clear;
       Answers_Ready := False;
       Tabs_Read := 0;
@@ -6245,10 +6255,12 @@ procedure Emailer is
          declare
             Wanted : constant String := To_String (Setting.Name);
          begin
+            Ada_Lib.Trace.Log_Here (Trace, "opening the tab " & Wanted);
             declare
                Schedule : constant Ada_Lib.Sheet.Handle_Type :=
                  Ada_Lib.Sheet.Open (Book, Wanted);
             begin
+               Ada_Lib.Trace.Log_Here (Trace, "opened the tab " & Wanted);
                if Roll_Only then
                   --  Nothing is read from the form responses and nothing is
                   --  sent: a Static schedule's dates are not rolled at all,
@@ -6264,7 +6276,11 @@ procedure Emailer is
                              & " rolled");
                   end case;
                else
+                  Ada_Lib.Trace.Log_Here
+                    (Trace, "reading the form responses for " & Wanted);
                   Sync_From_Responses (Schedule);
+                  Ada_Lib.Trace.Log_Here
+                    (Trace, "checking what " & Wanted & " has due");
                   Tab_Supervisor := Setting.Supervisor;
                   Tab_Supervisor_Name := Setting.Supervisor_Name;
                   Tab_Supervisor_Phone := Setting.Supervisor_Phone;
@@ -6276,6 +6292,7 @@ procedure Emailer is
                         Check_Jobs (Book, Schedule, Setting.Template,
                                     Setting.Template_On_Day);
                   end case;
+                  Ada_Lib.Trace.Log_Here (Trace, "done with " & Wanted);
                end if;
             end;
          exception
@@ -6297,6 +6314,7 @@ procedure Emailer is
 
       --  Nothing should be held by now, each tab having sent its own; this
       --  is in case some path out of a check leaves a message behind.
+      Ada_Lib.Trace.Log_Here (Trace, "every tab is done");
       Deliver_Stragglers;
 
       --  Once an hour, note that the schedule is still being checked, so a
@@ -6313,19 +6331,24 @@ procedure Emailer is
 
       Settle_Problems;
       if not Roll_Only then
+         Ada_Lib.Trace.Log_Here (Trace, "looking for form mismatches");
          Notify_Form_Mismatches (Book);
          Send_Start_Notice;
+         Ada_Lib.Trace.Log_Here (Trace, "reporting any problems");
          Report_Problems (Book);
          Send_Heartbeat (Book);
       end if;
+      Ada_Lib.Trace.Log_Here (Trace, "the schedule is checked");
    end Run_Schedule;
 
    --  One check of one schedule, done the way its Mode says.
    procedure Check (Each : in out Schedule) is
    begin
+      Ada_Lib.Trace.Log_Here (Trace, "checking " & To_String (Each.Name));
       Load (Each);
       Run_Schedule (Each.Mode);
       Save (Each);
+      Ada_Lib.Trace.Log_Here (Trace, "checked " & To_String (Each.Name));
    end Check;
 
 begin
@@ -6541,7 +6564,9 @@ begin
          --  The notes just made ready, and anything a check left behind.
          Deliver_Stragglers;
       end if;
+      Ada_Lib.Trace.Log_Here (Trace, "the cycle is done");
       exit Cycles when Once;
+      Ada_Lib.Trace.Log_Here (Trace, "waiting " & Interval_Text);
       delay Interval;
    end loop Cycles;
 
@@ -6549,6 +6574,7 @@ begin
    --  entry is flushed as it is written for that reason, so closing here
    --  tidies up rather than saves anything.
    Message_Log.Close;
+   Ada_Lib.Trace.Log_Here (Trace, "the run is over");
 
 exception
    when Help_Wanted =>

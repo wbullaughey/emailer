@@ -1,5 +1,6 @@
 with Ada.Exceptions;
 with Ada.Strings.Fixed;
+with Ada_Lib.Trace;
 with Ada.Strings.Maps;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada_Lib.OS.Run;
@@ -30,13 +31,20 @@ package body External_Tools is
      "silent" & LF & "show-error" & LF & "globoff" & LF &
      "connect-timeout = 30" & LF & "max-time = 120" & LF;
 
-   function Run_Curl (Config : String; Status : out Integer) return String is
+   function Run_Curl (Config : String; What : String; Status : out Integer)
+     return String
+   is
       Args : GNAT.OS_Lib.Argument_List :=
         (1 => new String'("--config"), 2 => new String'("-"));
    begin
+      Ada_Lib.Trace.Log_Here (Trace, "starting curl for the " & What);
       return Output : constant String :=
         Ada_Lib.OS.Run.Spawn ("curl", Args, Config & Common_Options, Status)
       do
+         Ada_Lib.Trace.Log_Here
+           (Trace, "curl for the " & What & " came back, exit"
+            & Integer'Image (Status) & ","
+            & Natural'Image (Output'Length) & " bytes said");
          for A of Args loop
             GNAT.OS_Lib.Free (A);
          end loop;
@@ -52,7 +60,8 @@ package body External_Tools is
    function Curl_Http (Config : String) return Http_Response is
       Status : Integer;
       Output : constant String :=
-        Run_Curl (Config & "write-out = ""\n%{http_code}""" & LF, Status);
+        Run_Curl (Config & "write-out = ""\n%{http_code}""" & LF,
+                  "web request", Status);
       Split  : constant Natural :=
         Ada.Strings.Fixed.Index (Output, (1 => LF), Ada.Strings.Backward);
    begin
@@ -77,7 +86,7 @@ package body External_Tools is
       --  The status is curl's verdict on the last transfer that went wrong,
       --  which says nothing about which ones did; the caller reads that out
       --  of the output, transfer by transfer.
-      return Run_Curl (Config & "verbose" & LF, Status);
+      return Run_Curl (Config & "verbose" & LF, "batch of messages", Status);
    end Curl_Several;
 
    --  Each line of curl's output in turn, trimmed of the blanks and of the
@@ -205,7 +214,8 @@ package body External_Tools is
       --  no standard output to muddle, an SMTP upload producing none. Only
       --  Curl_Transfer asks for it: Curl_Http reads the body it gets back,
       --  and a protocol trace mixed into that would be read as the body.
-      Output : constant String := Run_Curl (Config & "verbose" & LF, Status);
+      Output : constant String :=
+        Run_Curl (Config & "verbose" & LF, "transfer", Status);
    begin
       if Status /= 0 then
          declare
