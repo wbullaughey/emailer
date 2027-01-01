@@ -12,7 +12,7 @@
    <string>local.emailer</string>
    <key>ProgramArguments</key>
    <array>
-      <string>/bin/zsh</string>
+      <string>/bin/bash</string>
       <string>@EMAILER_DIR@/run-emailer.sh</string>
    </array>
    <!-- root, not the user who installs it: that is what the daemon in

@@ -12,7 +12,7 @@
    <string>local.emailer</string>
    <key>ProgramArguments</key>
    <array>
-      <string>/bin/zsh</string>
+      <string>/bin/bash</string>
       <string>@EMAILER_DIR@/run-emailer.sh</string>
    </array>
    <!-- Marks this as the run that owns ~/.emailer, as the boot daemon's

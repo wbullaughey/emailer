@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Builds the program. The shebang is wanted because the staleness test below
-# uses zsh's glob qualifiers.
+# Builds the program. The shebang names bash because the staleness test below
+# reads a process substitution, and the array and string handling throughout
+# is bash's; nothing here runs under zsh any more, though ~/.zshrc below is
+# still where the build's settings live.
 cd "$(dirname "$0")" || exit 1
 #  The build needs what this file exports -- the Alire and compiler paths,
 #  SDKROOT and the ADA_* settings. It is zsh's rc file, and parses under bash,
