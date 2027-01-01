@@ -830,11 +830,14 @@ procedure Emailer is
    Notify_Start   : Boolean := False;
    Started        : constant Ada.Calendar.Time := Ada.Calendar.Clock;
 
-   --  The computer the program is running on, so the startup note says
-   --  which machine came up. Ada_Lib.OS.Get_Host_Name is gethostname, the
-   --  network name, e.g. MacBook-Pro.lan -- not the friendly name in
-   --  System Settings. A machine with no name set must not stop the note
-   --  from going out.
+   --  The computer the program is running on, so every note that speaks of
+   --  the machine says which one it was: the start notice, the weekly note,
+   --  the daily problem report by email and by text, and the crash notice.
+   --  Those four said "the Mac" outright until the daemon was moved to a
+   --  Linux host and went on saying it. Ada_Lib.OS.Get_Host_Name is
+   --  gethostname, the network name, e.g. MacBook-Pro.lan -- not the
+   --  friendly name in System Settings. A machine with no name set must not
+   --  stop the note from going out.
    function Host_Name return String is
    begin
       return Ada_Lib.OS.Get_Host_Name;
@@ -2742,7 +2745,8 @@ procedure Emailer is
            & "Each of these was still failing ten minutes after it first"
            & " appeared, so none of them is a passing hiccup." & ASCII.LF
            & "The program keeps trying every 10 minutes." & ASCII.LF
-           & "The full log is ~/.emailer/emailer.out on the Mac." & ASCII.LF;
+           & "The full log is ~/.emailer/emailer.out on " & Host_Name
+           & "." & ASCII.LF;
          All_Sent  : Boolean := True;   --  every recipient reported this cycle
 
          --  Email the report to one address, once a day (Key remembers it).
@@ -2794,8 +2798,8 @@ procedure Emailer is
                      Message     =>
                        "emailer:" & Natural'Image (Count) & Noun & " on "
                        & Today & ":" & ASCII.LF & To_String (Lines)
-                       & "Still failing after 10 minutes. See the log on"
-                       & " the Mac.");
+                       & "Still failing after 10 minutes. See the log on "
+                       & Host_Name & ".");
                   Sent.Add (Text_Key, "alert recipient",
                             "failure report, by text");
                   Log ("texted" & Natural'Image (Count) & " problems to "
@@ -2865,8 +2869,8 @@ procedure Emailer is
          Append (Tab_List, "  " & To_String (Setting.Name) & ASCII.LF);
       end loop;
       return
-        "The schedule emailer is running on the Mac and checking every "
-        & Interval_Text & "." & ASCII.LF
+        "The schedule emailer is running on " & Host_Name
+        & " and checking every " & Interval_Text & "." & ASCII.LF
         & ASCII.LF
         & "Started: "
         & Ada.Calendar.Formatting.Image
@@ -2931,7 +2935,8 @@ procedure Emailer is
            & ASCII.LF & "  " & Reason & ASCII.LF & ASCII.LF
            & "It is no longer running and will send no reminders until it"
            & " is restarted." & ASCII.LF
-           & "The full log is ~/.emailer/emailer.out on the Mac." & ASCII.LF);
+           & "The full log is ~/.emailer/emailer.out on " & Host_Name
+           & "." & ASCII.LF);
       Log ("sent a crash notice to " & To_String (Failure_Address));
    exception
       when E : others =>
