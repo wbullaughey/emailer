@@ -15,6 +15,10 @@ Debug/
 emailer
 test_emailer
 
+# Brought back by fetch-emailer-files.sh: the daemon's own files, secrets
+# among them
+emailer-files-*.zip
+
 # Written by --log: a copy of every message sent
 message.html
 text.log
