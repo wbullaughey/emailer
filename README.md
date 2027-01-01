@@ -531,6 +531,22 @@ knowing:
   `journalctl -u local.emailer`, but then `restart-emailer.sh` has no file to
   move aside and the `old_output.log` table above does not apply.
 
+To ask from here whether it is running over there:
+
+```
+./check-remote.sh                      # the Linux host
+./check-remote.sh other.example.com    # or any other
+```
+
+It reports the service, the process, how long ago the log was written, the
+last line of the sent log and which commit is checked out, and sets its exit
+status: 0 running, 1 not running or wedged, 2 the host could not be reached.
+Being up is not enough to pass -- the daemon writes a line to the log every
+hour per schedule, so a log that has not moved in 90 minutes counts as stuck,
+a program still in `ps` having stopped doing the one thing it is for. It goes
+over ssh with `BatchMode`, so it needs a key on that host and fails at once
+rather than waiting at a password prompt no cron job can answer.
+
 There is no login agent to worry about: that is the FileVault answer and has
 no systemd counterpart. The sent log, the secrets and the `--log` copies all
 live in that machine's own `~/.emailer`, which is why only one machine may run
