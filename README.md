@@ -483,6 +483,40 @@ all; run `./launch_mailer.sh` instead, which installs a login agent in
 you log in and can read the Keychain. Run the daemon or the agent, not both, or
 everything is sent twice.
 
+### On a Linux host
+
+launchd is macOS only. On a systemd host `install-daemon.sh` fills the same
+`@EMAILER_*@` placeholders in `local.emailer.service.in` instead and installs
+it as `/etc/systemd/system/local.emailer.service`, so the same three commands
+do the same work:
+
+```
+./install-daemon.sh         # installs the unit, enables it and starts it
+./restart-emailer.sh        # restarts it and shows the log
+./stop-daemon.sh            # stops it, and says so if it was not running
+```
+
+The unit says what the plist says: `root`, this checkout as the working
+directory, `HOME` and `PATH` set, `EMAILER_DAEMON=1`, `EMAILER_OPTIONS=--log`,
+output and errors appended to `~/.emailer/emailer.out`, and a restart after 60
+seconds if it stops, which is `KeepAlive` with `ThrottleInterval`. `HOME` is
+set outright because systemd does not set it for a service and the program
+would otherwise look for `~/.emailer` in `/`. Two differences are worth
+knowing:
+
+* `restart-emailer.sh` runs `systemctl daemon-reload` first, so on Linux it
+  *does* pick up an edited unit, where on macOS editing the plist needs
+  `install-daemon.sh` again.
+* `StandardOutput=append:` needs systemd 240 or newer. On anything older drop
+  those two lines from the template and read the log with
+  `journalctl -u local.emailer`, but then `restart-emailer.sh` has no file to
+  move aside and the `old_output.log` table above does not apply.
+
+There is no login agent to worry about: that is the FileVault answer and has
+no systemd counterpart. The sent log, the secrets and the `--log` copies all
+live in that machine's own `~/.emailer`, which is why only one machine may run
+the daemon at a time -- see "Where the files go".
+
 ## Where the files go
 
 `~/.emailer` belongs to the daemon. It is the one run whose sent log has to be

@@ -1,0 +1,55 @@
+# The boot service on a systemd host, the counterpart of
+# local.emailer.daemon.plist.in on macOS. install-daemon.sh fills the
+# @EMAILER_*@ placeholders with this repo's absolute path and the installing
+# user's home, so it works unchanged wherever the repo is checked out.
+#
+# Everything here mirrors the plist deliberately; where the two must say the
+# same thing, the comment in the plist is the fuller one.
+
+[Unit]
+Description=emailer: schedule reminders for the congregation
+Documentation=file://@EMAILER_DIR@/README.md
+# The program reports what it cannot read and keeps trying, so it does not
+# need the network to be up to start. Waiting all the same keeps the first
+# cycle's log free of failures that mean nothing.
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+# As root, which is what the plist says and what the installed daemon has
+# been running as.
+User=root
+WorkingDirectory=@EMAILER_DIR@
+# HOME is where ~/.emailer is found: the secrets, the sent log and the
+# copies --log keeps. systemd does not set it for a service, and without it
+# the program would look in /.
+Environment=HOME=@EMAILER_HOME@
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# Marks this as the run that owns ~/.emailer. Without it the program keeps
+# its sent log in the directory it was started from, so a run by hand cannot
+# disturb the daemon's record of what has been sent.
+Environment=EMAILER_DAEMON=1
+# Options for a run given none on its command line, which is every run
+# systemd starts. Bare --log, not --log=DIR: run-emailer.sh spells the
+# directory out, so this follows HOME rather than naming a path that would
+# have to be kept in step with it. Nothing trims message.html or text.log,
+# so both grow for as long as the service runs.
+Environment=EMAILER_OPTIONS=--log
+# Under bash by name: the script is written for bash and a host whose
+# /bin/sh is dash would not run it.
+ExecStart=/usr/bin/env bash @EMAILER_DIR@/run-emailer.sh
+# KeepAlive and ThrottleInterval 60 in the plist. An explicit systemctl stop
+# is not a failure, so Restart=always does not undo stop-daemon.sh.
+Restart=always
+RestartSec=60
+# StandardOutPath and StandardErrorPath in the plist: the same file, so the
+# log reads in the order things happened. append: needs systemd 240 or
+# newer; on anything older drop these two lines and read the log with
+# journalctl -u local.emailer instead, but then restart-emailer.sh has no
+# file to move aside.
+StandardOutput=append:@EMAILER_HOME@/.emailer/emailer.out
+StandardError=append:@EMAILER_HOME@/.emailer/emailer.out
+
+[Install]
+WantedBy=multi-user.target
