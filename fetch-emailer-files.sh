@@ -79,9 +79,18 @@ REMOTE_ZIP="/tmp/$NAME"
 
 # Zipped on the far side and fetched whole, rather than copying file by file:
 # one transfer, one password, and the zip is what was asked for.
+# The values it needs are written at the top of what goes down the pipe, not
+# given to ssh as arguments: ssh joins its arguments into one string for the
+# far side's shell, so the quoting round LOGS="$LOGS" was this shell's and was
+# gone by the time the other one read it. It took the first word as the
+# assignment and tried to run the second -- "old_output.log: command not
+# found". printf %q quotes them for a shell to read, which is what the far
+# side does with them.
 echo "Zipping the logs in $USER_AT@$HOST:~/.emailer ..."
-if ! "${SSH[@]}" "$USER_AT@$HOST" \
-      LOGS="$LOGS" REMOTE_ZIP="$REMOTE_ZIP" 'bash -s' <<'PROBE'
+if ! {
+   printf 'LOGS=%q\n' "$LOGS"
+   printf 'REMOTE_ZIP=%q\n' "$REMOTE_ZIP"
+   cat <<'PROBE'
 set -e
 if [ ! -d "$HOME/.emailer" ]; then
    echo "there is no $HOME/.emailer on this host" >&2
@@ -111,6 +120,7 @@ zip -q -j "$REMOTE_ZIP" "${PRESENT[@]}"
 # that is wanted here anyway.
 echo "  ${#PRESENT[@]} logs, $(du -h "$REMOTE_ZIP" | cut -f1): ${PRESENT[*]}"
 PROBE
+} | "${SSH[@]}" "$USER_AT@$HOST" 'bash -s'
 then
    echo "fetch-emailer-files.sh: could not zip the logs on $HOST." >&2
    exit 1
