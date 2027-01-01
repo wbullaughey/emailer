@@ -4,6 +4,7 @@ service-account.json
 *.key
 gmail_app_password
 twilio_auth_token
+linux_password
 
 # Build output
 /obj/

@@ -14,6 +14,11 @@
 # The host is the Linux machine the daemon was moved to. Give another as the
 # first argument, or set EMAILER_HOST, for a second host or when the address
 # changes; nothing here is particular to this one.
+#
+# It signs in with an ssh key if there is one, and otherwise with a password
+# from ~/.emailer/linux_password or EMAILER_LINUX_PASSWORD, which needs
+# sshpass. A key is better and needs no extra program: ssh-copy-id asks for
+# the password once and then nothing needs it again.
 HOST="${1:-${EMAILER_HOST:-192.155.88.111}}"
 USER_AT="${EMAILER_USER:-root}"
 
@@ -23,10 +28,45 @@ USER_AT="${EMAILER_USER:-root}"
 # room for a slow cycle without calling a healthy daemon wedged.
 STALE_AFTER=$((90 * 60))
 
-# BatchMode so a host that wants a password fails at once instead of sitting
-# at a prompt no cron job can answer; ConnectTimeout so an unreachable host
-# does the same rather than waiting out the TCP timeout.
-REMOTE=$(ssh -o BatchMode=yes -o ConnectTimeout=10 \
+# How to sign in. A key is the first choice and needs nothing here: BatchMode
+# then makes a host that wants a password fail at once instead of sitting at a
+# prompt no cron job can answer.
+#
+# Failing a key, a password: EMAILER_LINUX_PASSWORD from the environment, or
+# ~/.emailer/linux_password, which is where this repo keeps its other secrets
+# and the only one of the two a cron job or a launchd job can read, neither of
+# them having a login profile. The file is read over the variable, the same
+# way emailer-env.sh prefers its files, so a stale password exported from a
+# profile cannot stand in for the one that was put there on purpose.
+#
+# The password goes to sshpass in the environment, never as -p on a command
+# line where ps would show it, for the reason curl is given its config on
+# standard input everywhere else here. BatchMode has to go when a password is
+# used, since it is what refuses one, and NumberOfPasswordPrompts=1 keeps a
+# wrong password from being offered three times over.
+PASSWORD=
+if [ -r "$HOME/.emailer/linux_password" ]; then
+   PASSWORD=$(tr -d '\n' < "$HOME/.emailer/linux_password")
+elif [ -n "${EMAILER_LINUX_PASSWORD:-}" ]; then
+   PASSWORD="$EMAILER_LINUX_PASSWORD"
+fi
+
+if [ -n "$PASSWORD" ]; then
+   if ! command -v sshpass > /dev/null 2>&1; then
+      echo "check-remote.sh: a password is set but sshpass is not installed," \
+           "so it cannot be used. Install it with:  brew install sshpass" >&2
+      echo "  Or install a key instead, which needs no extra program:" \
+           " ssh-copy-id $USER_AT@$HOST" >&2
+      exit 2
+   fi
+   export SSHPASS="$PASSWORD"
+   SSH=(sshpass -e ssh -o NumberOfPasswordPrompts=1)
+else
+   SSH=(ssh -o BatchMode=yes)
+fi
+unset PASSWORD
+
+REMOTE=$("${SSH[@]}" -o ConnectTimeout=10 \
             -o StrictHostKeyChecking=accept-new \
             "$USER_AT@$HOST" 'bash -s' <<'PROBE' 2>&1
 LOG="$HOME/.emailer/emailer.out"
