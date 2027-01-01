@@ -1,30 +1,36 @@
 #!/usr/bin/env bash
-# Zips /root/.emailer on the host that has the daemon and brings the zip back
-# to the directory this is run from. For looking at the daemon's own files --
-# the log, the sent log, the copies --log keeps -- from here, where check.sh
-# only ever shows the last few lines and check-remote.sh only the last one.
+# Zips the daemon's logs on the host that has the daemon and brings the zip
+# back to the directory this is run from. For reading through a run from here,
+# where check.sh only ever shows the last few lines and check-remote.sh only
+# the last one.
 #
 # Unlike the other scripts here it does not cd to the checkout: the zip lands
 # in the current directory, which is what it is for.
 #
-# CAREFUL: .emailer holds the secrets as well as the logs -- the Gmail app
-# password, the Twilio token and the service account key -- so the zip this
-# brings back holds them too, in the clear. It is written mode 600, and the
-# name it is given is in .gitignore, but a zip is a zip: do not mail it, and
-# delete it when the look is over. Pass --logs-only to leave the secrets on
-# the far side, which is usually what a look at the log actually needs.
+# Only the logs. ~/.emailer holds the Gmail app password, the Twilio token and
+# the service account key next to them, and a zip of the whole directory would
+# have carried all three back in the clear. So the logs are named one by one
+# and nothing else is taken: a secret added to .emailer later cannot turn up
+# in the zip by default, which naming what to leave out could not promise.
+# A log wanted that is not in this list has to be added to LOGS below.
 #
 # The host is the Linux machine the daemon was moved to. Give another as the
 # first argument, or set EMAILER_HOST; EMAILER_USER is the login, root by
 # default, whose home is where .emailer is looked for.
-LOGS_ONLY=no
+
+# The daemon's own files, in the order they are worth reading: what this run
+# has printed, what the run before it printed, what has been sent, and the
+# copies --log keeps of the messages themselves.
+LOGS="emailer.out old_output.log production-log.txt text.log message.html"
+
 ARGUMENTS=()
 for ARGUMENT in "$@"; do
    case "$ARGUMENT" in
-      --logs-only) LOGS_ONLY=yes ;;
+      # What the script now does whatever is asked. Taken and ignored rather
+      # than refused, so the flag that used to mean this does not fail.
+      --logs-only) ;;
       -*)
-         echo "fetch-emailer-files.sh: $ARGUMENT is not an option it knows;" \
-              "only --logs-only" >&2
+         echo "fetch-emailer-files.sh: $ARGUMENT is not an option it knows" >&2
          exit 2
          ;;
       *) ARGUMENTS+=("$ARGUMENT") ;;
@@ -68,23 +74,14 @@ SCP+=(-o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new)
 # The name carries the host and the minute, so two looks a day apart do not
 # overwrite each other and a zip found later says where it came from.
 STAMP=$(date +%Y%m%d-%H%M)
-NAME="emailer-files-$HOST-$STAMP.zip"
+NAME="emailer-logs-$HOST-$STAMP.zip"
 REMOTE_ZIP="/tmp/$NAME"
 
-# Zipped on the far side and fetched whole, rather than copying the directory
-# across file by file: one transfer, one password, and the zip is what was
-# asked for.
-#
-# The secrets are named outright when they are to be left out, rather than
-# listing what to keep: a file added to .emailer later should turn up in the
-# zip without this script having to be told about it, and a new secret is the
-# one case where that is wrong -- so --logs-only names the ones that exist and
-# says so, and a new one will have to be added here. The Twilio sid and from
-# are named too: neither is a password, but a look at the log does not need
-# them and they are kept mode 600 like the rest.
-echo "Zipping $USER_AT@$HOST:~/.emailer ..."
+# Zipped on the far side and fetched whole, rather than copying file by file:
+# one transfer, one password, and the zip is what was asked for.
+echo "Zipping the logs in $USER_AT@$HOST:~/.emailer ..."
 if ! "${SSH[@]}" "$USER_AT@$HOST" \
-      LOGS_ONLY="$LOGS_ONLY" REMOTE_ZIP="$REMOTE_ZIP" 'bash -s' <<'PROBE'
+      LOGS="$LOGS" REMOTE_ZIP="$REMOTE_ZIP" 'bash -s' <<'PROBE'
 set -e
 if [ ! -d "$HOME/.emailer" ]; then
    echo "there is no $HOME/.emailer on this host" >&2
@@ -94,47 +91,43 @@ if ! command -v zip > /dev/null 2>&1; then
    echo "zip is not installed here; apt-get install zip (or dnf install zip)" >&2
    exit 1
 fi
-rm -f "$REMOTE_ZIP"
-cd "$HOME"
-if [ "$LOGS_ONLY" = yes ]; then
-   zip -q -r "$REMOTE_ZIP" .emailer \
-      -x '.emailer/gmail_app_password' \
-         '.emailer/twilio_auth_token' \
-         '.emailer/service-account.json' \
-         '.emailer/linux_password' \
-         '.emailer/twilio_sid' \
-         '.emailer/twilio_from'
-else
-   zip -q -r "$REMOTE_ZIP" .emailer
+cd "$HOME/.emailer"
+# Only the ones that are there: old_output.log is absent until the first
+# restart, and a name given to zip that does not exist is an error.
+PRESENT=()
+for LOG in $LOGS; do
+   [ -f "$LOG" ] && PRESENT+=("$LOG")
+done
+if [ ${#PRESENT[@]} -eq 0 ]; then
+   echo "none of the logs are in $HOME/.emailer yet" >&2
+   exit 1
 fi
-# du and not unzip -l: a host can have zip without unzip, and the size is
-# all that is wanted here anyway.
-echo "  zipped $(du -h "$REMOTE_ZIP" | cut -f1) from $HOME/.emailer"
+rm -f "$REMOTE_ZIP"
+# -j so the zip holds the files themselves and not a .emailer directory: it
+# carries only the logs now, and a directory named for one that holds the
+# secrets would say otherwise.
+zip -q -j "$REMOTE_ZIP" "${PRESENT[@]}"
+# du and not unzip -l: a host can have zip without unzip, and the size is all
+# that is wanted here anyway.
+echo "  ${#PRESENT[@]} logs, $(du -h "$REMOTE_ZIP" | cut -f1): ${PRESENT[*]}"
 PROBE
 then
-   echo "fetch-emailer-files.sh: could not zip the files on $HOST." >&2
+   echo "fetch-emailer-files.sh: could not zip the logs on $HOST." >&2
    exit 1
 fi
 
-# 600 before anything is written into it, so the secrets are never readable by
-# anyone else even for the moment the copy takes.
-umask 077
 echo "Copying it here ..."
 if ! "${SCP[@]}" "$USER_AT@$HOST:$REMOTE_ZIP" "./$NAME"; then
    echo "fetch-emailer-files.sh: the zip was made on $HOST but could not be" \
         "copied; it is still at $REMOTE_ZIP there." >&2
    exit 1
 fi
-chmod 600 "./$NAME"
 
-# Nothing is left in /tmp over there: it holds the secrets too, and a world
-# readable /tmp is the last place for them.
+# Nothing is left in the far side's /tmp, where anyone on that host could read
+# who has been written to and what they were told.
 "${SSH[@]}" "$USER_AT@$HOST" "rm -f '$REMOTE_ZIP'" > /dev/null 2>&1 \
    || echo "  (could not delete $REMOTE_ZIP on $HOST; do it by hand)" >&2
 
 echo "$PWD/$NAME"
-if [ "$LOGS_ONLY" = no ]; then
-   echo "  It holds the secrets as well as the logs. Delete it when you are" \
-        "done, and do not mail it."
-fi
+echo "  The logs only. No password, token or key is in it."
 exit 0

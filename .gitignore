@@ -15,8 +15,10 @@ Debug/
 emailer
 test_emailer
 
-# Brought back by fetch-emailer-files.sh: the daemon's own files, secrets
-# among them
+# Brought back by fetch-emailer-files.sh. Only the logs go in it now, but the
+# messages the daemon sent are in there, so it is no more committable than
+# the secrets are. emailer-files-* is the name an earlier version gave it.
+emailer-logs-*.zip
 emailer-files-*.zip
 
 # Written by --log: a copy of every message sent
