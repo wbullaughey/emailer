@@ -8,6 +8,8 @@
 # not start it again, and an explicit systemctl stop is not a failure, so
 # Restart=always does not either -- until ./restart-emailer.sh, or the next
 # boot, the daemon still being installed.
+# To take the definition away so it does not come back at all, use
+# ./uninstall-daemon.sh.
 PLIST=/Library/LaunchDaemons/local.emailer.plist
 UNIT=/etc/systemd/system/local.emailer.service
 SERVICE=system/local.emailer

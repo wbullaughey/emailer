@@ -459,6 +459,20 @@ the ways it was not running -- installed but unloaded, or not installed -- and
 points out a login agent or a copy started by hand, neither of which is the
 daemon though both still send.
 
+Stopping is not removing. launchd reads every plist in `/Library/LaunchDaemons`
+at boot, so a daemon that was only stopped comes back at the next one. To take
+the definition away:
+
+```
+./uninstall-daemon.sh       # unloads it and deletes the plist
+```
+
+It leaves `~/.emailer` alone -- the secrets, the sent log and the `--log`
+copies all stay -- so a daemon installed again later knows what has already
+been sent and does not tell anybody twice. When there is nothing to remove it
+says so, and points out a login agent or a copy started by hand, neither of
+which it stops.
+
 launchd writes the program's output and errors to `~/.emailer/emailer.out`,
 failures included, and appends to it for as long as the daemon lives. At the
 moment it starts the daemon, the script moves that file to
@@ -494,7 +508,12 @@ do the same work:
 ./install-daemon.sh         # installs the unit, enables it and starts it
 ./restart-emailer.sh        # restarts it and shows the log
 ./stop-daemon.sh            # stops it, and says so if it was not running
+./uninstall-daemon.sh       # disables it, deletes the unit and reloads
 ```
+
+`uninstall-daemon.sh` disables as well as stops: `install-daemon.sh` runs
+`enable --now`, and it is `enable` that leaves the link systemd starts the
+service from at boot, so stopping alone would not keep it off.
 
 The unit says what the plist says: `root`, this checkout as the working
 directory, `HOME` and `PATH` set, `EMAILER_DAEMON=1`, `EMAILER_OPTIONS=--log`,
