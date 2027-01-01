@@ -44,6 +44,13 @@ STALE_AFTER=$((90 * 60))
 # standard input everywhere else here. BatchMode has to go when a password is
 # used, since it is what refuses one, and NumberOfPasswordPrompts=1 keeps a
 # wrong password from being offered three times over.
+#
+# -eSSHPASS names the variable outright, attached to the letter. sshpass takes
+# an optional variable name after -e and reads the next argument as that name
+# whatever it is, so a bare -e followed by the command gives
+# "-e option given but \"ssh\" environment variable is not set", and -e -- gives
+# the same about "--": it does not honour -- either. Attached is the only form
+# that works, so leave it attached.
 PASSWORD=
 if [ -r "$HOME/.emailer/linux_password" ]; then
    PASSWORD=$(tr -d '\n' < "$HOME/.emailer/linux_password")
@@ -60,7 +67,7 @@ if [ -n "$PASSWORD" ]; then
       exit 2
    fi
    export SSHPASS="$PASSWORD"
-   SSH=(sshpass -e ssh -o NumberOfPasswordPrompts=1)
+   SSH=(sshpass -eSSHPASS ssh -o NumberOfPasswordPrompts=1)
 else
    SSH=(ssh -o BatchMode=yes)
 fi
