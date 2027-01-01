@@ -5865,6 +5865,15 @@ procedure Emailer is
 
    Schedules : Schedule_Vectors.Vector;
 
+   --  The settings as the Scheduler's own Options tab left them. Each row of
+   --  the Schedules tab starts from these and its own Options tab is read
+   --  over the top. The first read can take them from the globals as they
+   --  stand, those being what Parse_Command_Line has just put there; a later
+   --  one cannot, some schedule's settings having been loaded over them
+   --  since, so they are kept here instead.
+   Defaults      : Schedule;
+   Have_Defaults : Boolean := False;
+
    procedure Save (Target : out Schedule) is
    begin
       Target.Template_Name := Schedule_Name;
@@ -6152,11 +6161,17 @@ procedure Emailer is
       Book  : constant Spreadsheet_Type := Open (To_String (Scheduler_Url));
       Tab   : constant Handle_Type := Open (Book, "Schedules");
       Data  : constant Grid_Type := Read_All (Tab, Formatted);
-      Fresh : Schedule;   --  the settings before any Options row is read
+      --  Filled in here and handed over whole at the end, so that a read
+      --  which fails part way through leaves the schedules in hand as they
+      --  were rather than half replaced.
+      Found : Schedule_Vectors.Vector;
 
       Name_At, Url_At, Mode_At : Natural := 0;
    begin
-      Save (Fresh);
+      if not Have_Defaults then
+         Save (Defaults);
+         Have_Defaults := True;
+      end if;
 
       for Column in 1 .. Column_Count (Data, 1) loop
          declare
@@ -6192,7 +6207,7 @@ procedure Emailer is
             Entry_For : Schedule;
          begin
             if Sheet_Url /= "" then
-               Load (Fresh);
+               Load (Defaults);
                Log_Prefix := To_Unbounded_String (Label);
                Schedule_Name := To_Unbounded_String (Name);
                Url := To_Unbounded_String (Sheet_Url);
@@ -6222,19 +6237,103 @@ procedure Emailer is
                end;
                Save (Entry_For);
                Entry_For.Name := To_Unbounded_String (Label);
-               Schedules.Append (Entry_For);
+               Found.Append (Entry_For);
             end if;
          end;
       end loop;
 
       Log_Prefix := Null_Unbounded_String;
-      if Schedules.Is_Empty then
+      if Found.Is_Empty then
          raise Usage_Error with "the Schedules tab lists no schedules";
       end if;
+
+      --  A schedule still listed keeps what it has learnt: which problems
+      --  are pending, what has been warned about, when the hourly line was
+      --  last written. Settle_Problems reports a problem only when it has
+      --  been seen in two checks running, so a list rebuilt from the sheet
+      --  with these thrown away each time would never report one at all.
+      --  Matched by URL: that is the schedule, where the name is only what
+      --  it is called, and a row pointed at another spreadsheet is a new
+      --  schedule whatever it is headed.
+      for Each of Found loop
+         for Old of Schedules loop
+            if Old.Url = Each.Url then
+               Each.Last_Hourly_Log := Old.Last_Hourly_Log;
+               Each.Seen_Now        := Old.Seen_Now;
+               Each.Pending         := Old.Pending;
+               Each.Problems        := Old.Problems;
+               Each.Warned          := Old.Warned;
+               Each.Summarized      := Old.Summarized;
+               Each.Latest_Answers  := Old.Latest_Answers;
+               Each.Schedule_Emails := Old.Schedule_Emails;
+               Each.Answers_Ready   := Old.Answers_Ready;
+               Each.Tabs_Read       := Old.Tabs_Read;
+               exit;
+            end if;
+         end loop;
+      end loop;
+      Schedules := Found;
    exception
       when E : Sheet_Error =>
          raise Usage_Error with "Scheduler sheet: " & Exception_Message (E);
    end Read_Schedules;
+
+   --  Read the Schedules tab again between cycles, so that a schedule added
+   --  to it, taken off it or pointed at another spreadsheet is picked up
+   --  without the program being restarted, and so the sheet is the standing
+   --  answer to which schedules are watched rather than a copy taken once.
+   --  Each schedule's own Options tab is read again with it. The Scheduler
+   --  sheet's own Options tab is read once, at startup, and deliberately not
+   --  again: it settles how the run itself behaves -- INTERVAL, LOG and
+   --  PRODUCTION among them -- and one of those is where the sent log
+   --  lives, which is not a thing to move under a running program. Changing
+   --  a row there takes a restart.
+   --
+   --  A failure here leaves the schedules exactly as they were. The
+   --  Scheduler sheet being unreachable for a minute is the ordinary way
+   --  for this to fail, and no reason to stop checking the schedules
+   --  already in hand. It is logged rather than noted as a problem: the
+   --  problem machinery belongs to a schedule, and this belongs to none.
+   procedure Reread_Schedules is
+      Was     : constant Schedule_Vectors.Vector := Schedules;
+      Changed : Unbounded_String;
+
+      function Listed (Among : Schedule_Vectors.Vector;
+                       Which : Unbounded_String) return Boolean is
+      begin
+         for Each of Among loop
+            if Each.Url = Which then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end Listed;
+
+   begin
+      Ada_Lib.Trace.Log_Here (Trace, "reading the Schedules tab again");
+      Read_Schedules;
+      for Each of Schedules loop
+         if not Listed (Was, Each.Url) then
+            Append (Changed, " added " & To_String (Each.Name) & ";");
+         end if;
+      end loop;
+      for Old of Was loop
+         if not Listed (Schedules, Old.Url) then
+            Append (Changed, " dropped " & To_String (Old.Name) & ";");
+         end if;
+      end loop;
+      if Changed /= Null_Unbounded_String then
+         Log ("the Schedules tab has changed:" & To_String (Changed)
+              & " now watching" & Natural'Image (Natural (Schedules.Length))
+              & (if Natural (Schedules.Length) = 1 then " schedule"
+                 else " schedules"));
+      end if;
+   exception
+      when E : others =>
+         Log_Prefix := Null_Unbounded_String;
+         Log ("could not read the Schedules tab, so the schedules are"
+              & " unchanged: " & Exception_Message (E));
+   end Reread_Schedules;
 
    ---------------------------------------------------------------------
    --  Running a schedule, according to its Mode
@@ -6568,6 +6667,8 @@ begin
       exit Cycles when Once;
       Ada_Lib.Trace.Log_Here (Trace, "waiting " & Interval_Text);
       delay Interval;
+      Reread_Schedules;
+      Log_Prefix := Null_Unbounded_String;
    end loop Cycles;
 
    --  Only --once reaches this: the daemon is killed where it stands. Each
