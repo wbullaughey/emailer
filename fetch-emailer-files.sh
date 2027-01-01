@@ -4,8 +4,9 @@
 # where check.sh only ever shows the last few lines and check-remote.sh only
 # the last one.
 #
-# Unlike the other scripts here it does not cd to the checkout: the zip lands
-# in the current directory, which is what it is for.
+# Unlike the other scripts here it does not cd to the checkout: the logs land
+# under the current directory, in from_linux, which is what it is for. The zip
+# is unzipped there and then deleted, so what is left to read is the logs.
 #
 # Only the logs. ~/.emailer holds the Gmail app password, the Twilio token and
 # the service account key next to them, and a zip of the whole directory would
@@ -22,6 +23,11 @@
 # has printed, what the run before it printed, what has been sent, and the
 # copies --log keeps of the messages themselves.
 LOGS="emailer.out old_output.log production-log.txt text.log message.html"
+
+# Where they are unzipped, under the directory this is run from. It is in
+# .gitignore by this name, so EMAILER_FETCH_DIR pointing somewhere else inside
+# a checkout is somewhere git is not being told to leave alone.
+FROM_DIR="${EMAILER_FETCH_DIR:-from_linux}"
 
 ARGUMENTS=()
 for ARGUMENT in "$@"; do
@@ -138,6 +144,33 @@ fi
 "${SSH[@]}" "$USER_AT@$HOST" "rm -f '$REMOTE_ZIP'" > /dev/null 2>&1 \
    || echo "  (could not delete $REMOTE_ZIP on $HOST; do it by hand)" >&2
 
-echo "$PWD/$NAME"
-echo "  The logs only. No password, token or key is in it."
+# Unzipped where the logs are read and the zip taken away, so what is left is
+# the logs themselves and not an archive to open every time. -o overwrites:
+# the names are the same on every fetch, and the point of fetching again is to
+# have the newer ones.
+#
+# The zip goes only once the unzip has worked. A fetch that got the file and
+# could not open it has still got the file, and deleting it would throw away
+# the one copy there is -- the far side's was deleted above.
+if ! command -v unzip > /dev/null 2>&1; then
+   echo "fetch-emailer-files.sh: unzip is not installed here, so the zip is" \
+        "left as it is:" >&2
+   echo "$PWD/$NAME" >&2
+   exit 1
+fi
+
+mkdir -p "$FROM_DIR"
+if ! unzip -q -o "./$NAME" -d "$FROM_DIR"; then
+   echo "fetch-emailer-files.sh: could not unzip it, so it is left as it is:" \
+        >&2
+   echo "$PWD/$NAME" >&2
+   exit 1
+fi
+rm -f "./$NAME"
+
+echo "$PWD/$FROM_DIR"
+for LOG in "$FROM_DIR"/*; do
+   [ -f "$LOG" ] && echo "  $(basename "$LOG")"
+done
+echo "  The logs only. No password, token or key is among them."
 exit 0
