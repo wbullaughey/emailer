@@ -267,19 +267,50 @@ than by the supervisor of the tab a date happens to be empty on. Nothing in the 
 templates are committed, the spreadsheets are not.
 
 A supervisor row names the person in column B, their email address in column
-C and their phone number in column D. A Static schedule has one such row and a
-Dynamic schedule one per tab, and the columns mean the same in both, so both
-are read by the same code:
+C, their phone number in column D and, in column E, how the program should
+write to them: `Email`, `Text` or `Both`, in whatever case the sheet prefers.
+A Static schedule has one such row and a Dynamic schedule one per tab, and the
+columns mean the same in both, so both are read by the same code:
 
 ```
-supervisor    | Wayne  | wayne@example.org | 484-678-7757
-supervisor-1  | Wayne  | wayne@example.org | 484-678-7757
-supervisor-2  | Leland | leland@example.org | 419-602-7236
+supervisor    | Wayne  | wayne@example.org  | 484-678-7757 | Email
+supervisor-1  | Wayne  | wayne@example.org  | 484-678-7757 | Email
+supervisor-2  | Leland | leland@example.org | 419-602-7236 | Text
 ```
 
 Only the address is required. A template that names a variable the row leaves
 out expands it to nothing rather than failing, and a tab with no supervisor row
-of its own leaves all three empty.
+of its own leaves all four empty.
+
+Column E governs the notice that nobody is scheduled, which is the only
+message the program sends a supervisor as a supervisor; the reminders they get
+about their own dates follow their Notification Preference on the tab, as
+anyone else's do. A row asking for `Text` or `Both` needs the number in
+column D, which the program insists on at startup rather than finding out when
+the notice is due.
+
+An empty column E is taken as email, so the notice still goes out, and is
+reported in the daily problem report until the cell is filled in: a row meaning
+to say `Text` looks no different from one nobody has got to yet, and the
+difference decides whether anyone reads the notice. It is logged once per tab
+and, like any other problem with what is in the sheet, has to still be there
+on the next cycle before it reaches the inbox, so the first report comes about
+twenty minutes after a start. A tab with no supervisor row at all is not
+reported -- nothing has been left half-said there. Where `TWILIO_SID` and
+`TWILIO_FROM` are not set there is nothing to text with, so `Text` falls back
+to the email rather than going nowhere. `None` is not offered: the row exists
+to have somebody told, and a schedule that wants nobody told leaves it out.
+
+The text goes to the supervisor's own number, from column D. It used to go to
+`ALERT_TEXT` even where the email went to a supervisor, there being no way to
+ask for a text to the supervisor before column E, so the two halves of one
+notice could reach two different people. A tab with no supervisor row still
+tells `ALERT_EMAIL` and `ALERT_TEXT`, which is what those are set for.
+
+Column E is read only on these rows. An Options tab written before the column
+existed keeps its own Description column in E rather than in F, so the
+program looks at E nowhere else: a description sitting there is ignored, as it
+always was.
 
 ### Operators
 
@@ -353,8 +384,8 @@ options` above it and nothing below that row is read.
 | `UNASSIGNED_EARLY_DAYS` (Options tab) | how many days ahead the early warning goes out (default 10) |
 | `AGE_WEEKS` (Options tab) | weeks of passed dates a Dynamic schedule keeps; a column is a week, so it is also the number of passed columns kept. Left out, 2. Once a day, after the reminders are out, the program drops the older columns and adds as many at the far end. Anything but a whole number of one or more is refused |
 | `UNASSIGNED_EARLY_EMAIL`, `UNASSIGNED_EARLY_TEXT` (Options tab) | in a Dynamic schedule, the earlier warning to everyone on the tab, `UNASSIGNED_EARLY_DAYS` ahead. In a Static schedule, what everyone on the schedule is told when a job has no box ticked, sent at `DAYS_BEFORE` and at most once a week per job; `UNASSIGNED_EARLY_DAYS` does not apply there. A Static schedule that sets no early templates tells everyone with the `UNASSIGNED` ones instead, as it did before, so these rows are optional |
-| `SUPERVISOR-1`, `SUPERVISOR-2`, … (Options tab) | **Dynamic schedules only.** One row per watched tab, numbered to match the `TAB-N` rows: who is told that nobody is scheduled for that tab's next date, with their name in column B and their email address in column C. The name is what the sent log records. A tab with no row of its own tells `ALERT_EMAIL` instead. The number must not exceed the tabs actually watched. On a Static schedule these rows are refused |
-| `SUPERVISOR` (Options tab) | **Static schedules only.** A Static schedule reads one tab, so it has one supervisor: the person told that nobody has ticked a job. Give the address alone in column B, or their name in column B and the address in column C. Without it `ALERT_EMAIL` is told. Everyone on the schedule is told as well, so anyone can take the job. On a Dynamic schedule this row is refused |
+| `SUPERVISOR-1`, `SUPERVISOR-2`, … (Options tab) | **Dynamic schedules only.** One row per watched tab, numbered to match the `TAB-N` rows: who is told that nobody is scheduled for that tab's next date, with their name in column B, their email address in column C, their phone number in column D and `Email`, `Text` or `Both` in column E. The name is what the sent log records. An empty column E means email and is reported in the daily problem report until it is filled in; `Text` and `Both` need the number in column D. A tab with no row of its own tells `ALERT_EMAIL` and `ALERT_TEXT` instead. The number must not exceed the tabs actually watched. On a Static schedule these rows are refused |
+| `SUPERVISOR` (Options tab) | **Static schedules only.** A Static schedule reads one tab, so it has one supervisor: the person told that nobody has ticked a job. The same four columns as `SUPERVISOR-N`. Without it `ALERT_EMAIL` and `ALERT_TEXT` are told. Everyone on the schedule is told as well, so anyone can take the job. On a Dynamic schedule this row is refused |
 | `UNASSIGNED_EARLY_TEXT` (Options tab) | shorter template for the early warning sent as a text. Without it, texts use the body of `UNASSIGNED_EARLY_EMAIL`, which must also be given |
 | `UNASSIGNED_EARLY_EMAIL` (Options tab) | email template for an earlier warning about the same empty date, `UNASSIGNED_EARLY_DAYS` ahead, sent to **everyone** on the tab so anyone can take it. It only goes out while the date is further off than DAYS_BEFORE, so it never lands on the same day as the `UNASSIGNED_EMAIL` notice |
 | `SUBSTITUTE_EMAIL`, `SUBSTITUTE_TEXT` (Options tab) | Dynamic only: the wording the substitutes are asked with, from `UNASSIGNED_EARLY_DAYS` ahead until the event itself, while nobody has signed up for it. Needs `SUBSTITUTE_COLUMN` and `SUBSTITUTE_DATE`; see "Substitutes" |

@@ -30,6 +30,7 @@ with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Ada_Lib.OS;
 with Ada_Lib.Sheet;
+with Ada_Lib.Sheet.Lookup;
 with Ada_Lib.Trace;
 with Build_Info;
 with External_Tools;
@@ -243,14 +244,21 @@ procedure Emailer is
            & " that nobody is scheduled for that tab, and who its templates"
            & " name as @_supervisor.name_@, @_supervisor.email_@ and"
            & " @_supervisor.phone_@. Numbered to match the TAB-N rows, with"
-           & " the person in column B, their email address in column C and"
-           & " their phone number in column D; only the address is"
-           & " required. Without one for a tab, ALERT_EMAIL is told");
+           & " the person in column B, their email address in column C,"
+           & " their phone number in column D and Email, Text or Both in"
+           & " column E, saying how to write to them; only the address is"
+           & " required. An empty column E is taken as email and reported"
+           & " in the daily problem report until it is filled in, a row"
+           & " meaning to say Text looking no different from one nobody"
+           & " has got to yet. Text and Both need the number in column D,"
+           & " and fall back to the email where TWILIO_SID and TWILIO_FROM"
+           & " are not set. Without a row for a tab, ALERT_EMAIL and"
+           & " ALERT_TEXT are told");
       Say ("  SUPERVISOR         Static only: the one person told that"
            & " nobody is scheduled, since a Static schedule reads one tab."
-           & " The same three columns as SUPERVISOR-N, which the same code"
-           & " reads. Without it, ALERT_EMAIL is told. Everyone on the"
-           & " schedule is told as well");
+           & " The same four columns as SUPERVISOR-N, which the same code"
+           & " reads. Without it, ALERT_EMAIL and ALERT_TEXT are told."
+           & " Everyone on the schedule is told as well");
       Say ("");
       Say ("The Options tab of the Scheduler sheet, for the whole program:");
       Say ("  TWILIO_SID         Twilio account, with TWILIO_AUTH_TOKEN set");
@@ -516,9 +524,13 @@ procedure Emailer is
       --  notices go when no supervisor is named. The three are also the
       --  @_supervisor.*_@ template variables, so a template can say who to
       --  contact without holding the number itself.
-      Supervisor       : Unbounded_String;
-      Supervisor_Name  : Unbounded_String;
-      Supervisor_Phone : Unbounded_String;
+      Supervisor         : Unbounded_String;
+      Supervisor_Name    : Unbounded_String;
+      Supervisor_Phone   : Unbounded_String;
+      --  Column E of that row: email, text or both, read by Wants as a
+      --  volunteer's own preference is. Empty means email, as an empty
+      --  preference does anywhere else.
+      Supervisor_Prefers : Unbounded_String;
    end record;
 
    --  The SHEET_NAME row of the Scheduler sheet: what the templates call this
@@ -692,12 +704,14 @@ procedure Emailer is
 
    --  A SUPERVISOR_N row: who hears that nobody is scheduled for tab N.
    --  Column B names the person and column C gives their address, so the
-   --  sheet stays readable and the sent log can say who was told.
+   --  sheet stays readable and the sent log can say who was told. Column D
+   --  is the number to text and column E says which of the two to use.
    type Supervisor_Spec is record
       Number  : Positive;   --  the N of its SUPERVISOR_N row
       Name    : Unbounded_String;
       Address : Unbounded_String;
       Phone   : Unbounded_String;
+      Prefers : Unbounded_String;
    end record;
 
    package Spec_Vectors is new Ada.Containers.Vectors (Positive, Tab_Spec);
@@ -801,9 +815,10 @@ procedure Emailer is
    --  The Supervisor of the tab being checked, from its SUPERVISOR_N row.
    --  Set by the loop that opens each tab, as Log_Prefix is, and read only
    --  while that tab is being checked.
-   Tab_Supervisor       : Unbounded_String;
-   Tab_Supervisor_Name  : Unbounded_String;
-   Tab_Supervisor_Phone : Unbounded_String;
+   Tab_Supervisor         : Unbounded_String;
+   Tab_Supervisor_Name    : Unbounded_String;
+   Tab_Supervisor_Phone   : Unbounded_String;
+   Tab_Supervisor_Prefers : Unbounded_String;
 
    --  Where a notice that nobody is scheduled goes: the tab's own supervisor
    --  when its SUPERVISOR_N row names one, otherwise the schedule's alert
@@ -822,6 +837,27 @@ procedure Emailer is
    function Unassigned_Name return Unbounded_String is
      (if Tab_Supervisor /= Null_Unbounded_String
       then Tab_Supervisor_Name else Null_Unbounded_String);
+
+   --  The number the notice is texted to: the supervisor's own, from column
+   --  D of the tab's SUPERVISOR_N row, when that row names one, and
+   --  ALERT_TEXT when it does not. Before column E there was no way to ask
+   --  for a text to the supervisor, so the text went to ALERT_TEXT even
+   --  where the email went to a supervisor -- two people hearing one half
+   --  each of the same notice.
+   function Unassigned_Phone return Unbounded_String is
+     (if Tab_Supervisor /= Null_Unbounded_String then Tab_Supervisor_Phone
+      else Alert_Phone);
+
+   --  Which of the two the notice goes by: column E of the tab's
+   --  SUPERVISOR_N row. With no supervisor there is nobody whose preference
+   --  it could be, and it goes to both the alert address and the alert
+   --  number, which is what ALERT_TEXT is set for; both is how that is said
+   --  to Wants. Empty is email, as it is in a volunteer's own cell.
+   function Unassigned_Prefers return Unbounded_String is
+     (if Tab_Supervisor /= Null_Unbounded_String then Tab_Supervisor_Prefers
+      elsif Alert_Phone /= Null_Unbounded_String
+      then To_Unbounded_String ("both")
+      else Null_Unbounded_String);
 
    --  How often to say it is still running, in days. 0 means never.
    Heartbeat_Days : Natural := 0;
@@ -1114,12 +1150,17 @@ procedure Emailer is
       or else Name = "SHEET_NAME" or else Name = "SYSTEM_EMAIL"
       or else Name = "PRODUCTION");
 
-   --  The values of one option row, from columns B, C and D. Most options
-   --  have only the first. Those not given are empty.
-   subtype Option_Values is Ada_Lib.Sheet.Value_Array (1 .. 3);
+   --  The values of one option row, from columns B, C, D and E. Most
+   --  options have only the first. Those not given are empty. Only the
+   --  supervisor rows read column E, because an Options tab written before
+   --  they did keeps its own Description column there rather than in F:
+   --  widening this to take E in means every other row now has that
+   --  description among its values, where nothing looks at it.
+   subtype Option_Values is Ada_Lib.Sheet.Value_Array (1 .. 4);
 
    --  A supervisor row names the person in column B, their email address in
-   --  column C and their phone number in column D. A Static schedule has one,
+   --  column C, their phone number in column D and, in column E, whether to
+   --  write to them by Email, by Text or Both. A Static schedule has one,
    --  the SUPERVISOR row, and a Dynamic schedule one per tab, SUPERVISOR-N;
    --  the columns mean the same in both, so both parse through here. Only the
    --  address is required: a template naming a variable the row leaves out
@@ -1129,7 +1170,8 @@ procedure Emailer is
       Values  :     Option_Values;
       Who     : out Unbounded_String;
       Address : out Unbounded_String;
-      Phone   : out Unbounded_String)
+      Phone   : out Unbounded_String;
+      Prefers : out Unbounded_String)
    is
       Person : constant String := Trim (To_String (Values (1)));
       Mail   : constant String := Trim (To_String (Values (2)));
@@ -1139,6 +1181,16 @@ procedure Emailer is
       --  into the text message.
       Number : constant String :=
         Trim (Without_Direction_Marks (To_String (Values (3))));
+      --  Column E as written, for an error message, and folded to lower
+      --  case, which is how Wants reads a preference: the sheet may say
+      --  Text, text or TEXT.
+      Written : constant String := Trim (To_String (Values (4)));
+      Choice  : constant String :=
+        Ada.Characters.Handling.To_Lower (Written);
+      --  Whether Choice asks for a text at all, which takes a number to
+      --  send it to. Sms is here because Wants reads it as Text does.
+      Texting : constant Boolean :=
+        Choice = "text" or else Choice = "sms" or else Choice = "both";
    begin
       if Mail = "" then
          raise Usage_Error with
@@ -1151,10 +1203,27 @@ procedure Emailer is
       elsif Number /= "" and then not Looks_Like_Phone (Number) then
          raise Usage_Error with
            Name & " needs a phone number in column D, not """ & Number & """";
+      elsif not (Choice = "" or else Choice = "email" or else Texting) then
+         --  Checked here rather than left to Wants, which answers email to
+         --  anything it does not know. That is the right answer for a
+         --  volunteer's own cell, their row and their reminder, but this
+         --  row is part of the Options tab, where every other misspelling
+         --  is caught before the first message goes out. None is not
+         --  offered: the row exists to have somebody told, and a schedule
+         --  that wants nobody told leaves it out, which tells ALERT_EMAIL.
+         raise Usage_Error with
+           Name & " needs Email, Text or Both in column E, saying how to"
+           & " write to them, not """ & Written & """. Leave it empty for"
+           & " email";
+      elsif Texting and then Number = "" then
+         raise Usage_Error with
+           Name & " says """ & Written & """ in column E, so it needs the"
+           & " number to text in column D";
       end if;
       Who     := To_Unbounded_String (Person);
       Address := To_Unbounded_String (Mail);
       Phone   := To_Unbounded_String (Number);
+      Prefers := To_Unbounded_String (Choice);
    end Split_Supervisor;
 
    --  Whether Name is TAB_ and a number, as in TAB_1.
@@ -1210,7 +1279,10 @@ procedure Emailer is
    --  once named template files for that tab alone; nothing has read them
    --  for some time, so a sheet that still fills them is asking for
    --  something the program does not do, and says so rather than going
-   --  quiet about it.
+   --  quiet about it. Column E is not tested: only the supervisor rows read
+   --  it, and an Options tab written before they did keeps its Description
+   --  column there rather than in F, so a tab row on one of those sheets
+   --  has the row's own description sitting in E.
    procedure Reject_Tab_Files (Name : String; Values : Option_Values) is
    begin
       if Trim (To_String (Values (2))) /= ""
@@ -1367,6 +1439,7 @@ procedure Emailer is
             Who     : Unbounded_String;
             Address : Unbounded_String;
             Phone   : Unbounded_String;
+            Prefers : Unbounded_String;
          begin
             if Number = 0 then
                raise Usage_Error with "tabs are numbered from SUPERVISOR-1";
@@ -1375,12 +1448,13 @@ procedure Emailer is
             then
                raise Usage_Error with Name & " is given more than once";
             end if;
-            Split_Supervisor (Name, Values, Who, Address, Phone);
+            Split_Supervisor (Name, Values, Who, Address, Phone, Prefers);
             Supervisor_Specs.Append
               (Supervisor_Spec'(Number  => Number,
                                 Name    => Who,
                                 Address => Address,
-                                Phone   => Phone));
+                                Phone   => Phone,
+                                Prefers => Prefers));
          end;
       elsif Is_Tab_Option (Name) then
          declare
@@ -1453,6 +1527,7 @@ procedure Emailer is
             Who     : Unbounded_String;
             Address : Unbounded_String;
             Phone   : Unbounded_String;
+            Prefers : Unbounded_String;
          begin
             if Single_Supervisor then
                raise Usage_Error with "SUPERVISOR is given more than once";
@@ -1462,14 +1537,15 @@ procedure Emailer is
                  & " mixed with SUPERVISOR-1, SUPERVISOR-2 and so on";
             end if;
             Single_Supervisor := True;
-            Split_Supervisor (Name, Values, Who, Address, Phone);
+            Split_Supervisor (Name, Values, Who, Address, Phone, Prefers);
             --  Stored as the first tab's, which is the only tab here, so
             --  the rest of the program needs no special case.
             Supervisor_Specs.Append
               (Supervisor_Spec'(Number  => 1,
                                 Name    => Who,
                                 Address => Address,
-                                Phone   => Phone));
+                                Phone   => Phone,
+                                Prefers => Prefers));
          end;
       elsif Name = "STATUS_TAB" then
          Status_Tab := To_Unbounded_String (Value);
@@ -1621,30 +1697,47 @@ procedure Emailer is
 
    --  Apply every row of the Options tab of the spreadsheet at Sheet_Url.
    --  Its first row may be a heading whose column A says "Option".
+   --
+   --  The tab is an Ada_Lib.Sheet.Lookup table: the names are in column A
+   --  and the values from column B, which is said once in Open rather than
+   --  written into each read. Its Each_Row reads the whole tab in one
+   --  request and hands the rows over in the order they appear, which is
+   --  what this needs and what reading it a name at a time would not give:
+   --  End Options has to stop the rest, and a name that is not an option
+   --  has to be seen to be refused.
    procedure Read_Options (Sheet_Url : String; Global : Boolean) is
       use Ada_Lib.Sheet;
-      Book : constant Spreadsheet_Type := Open (Sheet_Url);
-      Tab  : constant Handle_Type := Open (Book, "Options");
-      Data : constant Grid_Type := Read_All (Tab, Formatted);
+
+      Tab      : Handle_Type;
+      Options  : Lookup.Table_Type;
+
+      --  Set by the End Options row. Each_Row goes on calling One_Row to
+      --  the end of the tab, so the rows below it are passed over here
+      --  rather than by leaving the loop.
+      Ended    : Boolean := False;
+
+      procedure One_Row (Name : String; Values : Value_Array) is
+         Key : constant String := Option_Key (Trim (Name));
+      begin
+         if Ended then
+            return;
+         end if;
+
+         --  Nothing below a row whose first column says End Options is an
+         --  option: a list the sheet keeps for a dropdown of its own, say.
+         --  Above it every row must be one, so that a misspelled name is
+         --  caught instead of quietly doing nothing.
+         if Key = "END_OPTIONS" then
+            Ended := True;
+         elsif Key /= "OPTION" then
+            Apply_Option (Name => Key, Values => Values, Global => Global);
+         end if;
+      end One_Row;
+
    begin
-      for Row in 1 .. Row_Count (Data) loop
-         declare
-            Name : constant String := Option_Key (Trim (Cell (Data, Row, 1)));
-         begin
-            --  Nothing below a row whose first column says End Options is an
-            --  option: a list the sheet keeps for a dropdown of its own, say.
-            --  Above it every row must be one, so that a misspelled name is
-            --  caught instead of quietly doing nothing.
-            exit when Name = "END_OPTIONS";
-            if Name /= "OPTION" then
-               Apply_Option
-                 (Name   => Name,
-                  Values => Slice (Data, Row, First_Column => 2,
-                                   Count => Option_Values'Length),
-                  Global => Global);
-            end if;
-         end;
-      end loop;
+      Tab.Open (Sheet_Url, "Options");
+      Options.Open (Tab, Name_Column => "A", Value_Column => 2);
+      Options.Each_Row (One_Row'Access, Count => Option_Values'Length);
    end Read_Options;
 
    --  The Scheduler sheet named on the command line.
@@ -2032,6 +2125,8 @@ procedure Emailer is
                                    Supervisor_Name =>
                                      Null_Unbounded_String,
                                    Supervisor_Phone =>
+                                     Null_Unbounded_String,
+                                   Supervisor_Prefers =>
                                      Null_Unbounded_String));
       elsif Number_Tabs = 0 then
          raise Usage_Error with
@@ -2061,7 +2156,8 @@ procedure Emailer is
                         Template_On_Day => On_Day,
                         Supervisor => Null_Unbounded_String,
                         Supervisor_Name => Null_Unbounded_String,
-                        Supervisor_Phone => Null_Unbounded_String));
+                        Supervisor_Phone => Null_Unbounded_String,
+                        Supervisor_Prefers => Null_Unbounded_String));
                end if;
             end loop;
             if not Found then
@@ -2083,6 +2179,7 @@ procedure Emailer is
          Tabs (Spec.Number).Supervisor := Spec.Address;
          Tabs (Spec.Number).Supervisor_Name := Spec.Name;
          Tabs (Spec.Number).Supervisor_Phone := Spec.Phone;
+         Tabs (Spec.Number).Supervisor_Prefers := Spec.Prefers;
       end loop;
 
       if Unassigned.Has_Text and then not Has_Unassigned then
@@ -3932,12 +4029,28 @@ procedure Emailer is
                else "the special event " & Description & ", " & Time_Text
                  & ",");
             Note  : constant String := ", nobody signed up";
-            --  Who is told when nobody signed up: the alert address.
+            --  Who is told when nobody signed up: the tab's supervisor,
+            --  or the alert address and number when no SUPERVISOR row
+            --  names one.
             To_Address : constant Unbounded_String := Unassigned_Address;
+            To_Phone   : constant Unbounded_String := Unassigned_Phone;
             Alert : constant Person :=
               (Name => Unassigned_Name,
-               Address => To_Address, Phone => Alert_Phone,
+               Address => To_Address, Phone => To_Phone,
+               Prefers => Unassigned_Prefers,
                Consented => True, Row => 1, others => <>);
+
+            --  Whether that notice goes out on Channel: there is an address
+            --  or a number to send it to, and column E of the SUPERVISOR
+            --  row asked for that channel. A supervisor is always reached
+            --  one way or the other -- their address is required, and Wants
+            --  answers email where a text was asked for but texting is not
+            --  set up -- so the fallback below to the first person on the
+            --  tab still only happens when no alert is set at all.
+            function Wanted_Here (Channel : Channel_Kind) return Boolean is
+              ((if Channel = By_Email then To_Address else To_Phone)
+                 /= Null_Unbounded_String
+               and then Wants (Alert, Channel));
          begin
             if Mode = Dynamic and then Has_Early then
                for P of People loop
@@ -3952,20 +4065,26 @@ procedure Emailer is
                   Tell (P, Unassigned, Label, Days_Before, -1,
                         "event-unassigned", Note);
                end loop;
-               --  As for a static job: the alert address hears as well.
-               if To_Address /= Null_Unbounded_String then
+               --  As for a static job: the supervisor hears as well, on the
+               --  channel their row asked for, or the alert address and
+               --  number when no SUPERVISOR row names one.
+               if Wanted_Here (By_Email) then
                   Send (Alert, By_Email, Unassigned, Label, Days_Before, -1,
                         "event-alert", Note);
+               end if;
+               if Wanted_Here (By_Text) then
+                  Send (Alert, By_Text, Unassigned, Label, Days_Before, -1,
+                        "event-alert", Note);
+               end if;
+               if Wanted_Here (By_Email) or else Wanted_Here (By_Text) then
                   Sent.Write_Held;
                end if;
-            elsif To_Address /= Null_Unbounded_String
-              or else Alert_Phone /= Null_Unbounded_String
-            then
-               if To_Address /= Null_Unbounded_String then
+            elsif Wanted_Here (By_Email) or else Wanted_Here (By_Text) then
+               if Wanted_Here (By_Email) then
                   Send (Alert, By_Email, Unassigned, Label, Days_Before, -1,
                         "event-unassigned", Note);
                end if;
-               if Alert_Phone /= Null_Unbounded_String then
+               if Wanted_Here (By_Text) then
                   Send (Alert, By_Text, Unassigned, Label, Days_Before, -1,
                         "event-unassigned", Note);
                end if;
@@ -5315,12 +5434,17 @@ procedure Emailer is
                end if;
                if Has_Unassigned then
                   declare
-                     --  Who is told when nobody signed up.
+                     --  Who is told when nobody signed up, and on which
+                     --  of the two channels: the tab's supervisor by
+                     --  column E of their row, or the alert address and
+                     --  number when no SUPERVISOR row names one.
                      To_Address : constant Unbounded_String :=
                        Unassigned_Address;
+                     To_Phone   : constant Unbounded_String :=
+                       Unassigned_Phone;
                      Have_Alert : constant Boolean :=
                        To_Address /= Null_Unbounded_String
-                       or else Alert_Phone /= Null_Unbounded_String;
+                       or else To_Phone /= Null_Unbounded_String;
                      Send_Day : constant Schedule_Dates.Day_Number :=
                        (if Dry_Run and then not Due_Now
                         then Schedule_Dates.Day_Number'Max
@@ -5337,8 +5461,8 @@ procedure Emailer is
                      Who  : constant Person :=
                        (Name      => Unassigned_Name,
                         Address   => To_Address,
-                        Phone     => Alert_Phone,
-                        Prefers   => Null_Unbounded_String,
+                        Phone     => To_Phone,
+                        Prefers   => Unassigned_Prefers,
                         Consented => True,
                         Row       => 1,
                         Date      => Next_Date,
@@ -5349,11 +5473,19 @@ procedure Emailer is
                         Time      => 0,
                         Has_Time  => False,
                         Is_Substitute => False);
+                     --  Wants reads Who.Prefers, so a supervisor who asked
+                     --  for one channel is not written to on the other. A
+                     --  row asking to be texted always has a number, which
+                     --  Split_Supervisor sees to, and texting that is not
+                     --  set up falls back to the email rather than going
+                     --  nowhere.
                      Need_Email : constant Boolean :=
                        To_Address /= Null_Unbounded_String
+                       and then Wants (Who, By_Email)
                        and then not Reached (Base, By_Email);
                      Need_Text  : constant Boolean :=
-                       Alert_Phone /= Null_Unbounded_String
+                       To_Phone /= Null_Unbounded_String
+                       and then Wants (Who, By_Text)
                        and then not Reached (Base, By_Text);
                   begin
                      if not Have_Alert then
@@ -5394,10 +5526,10 @@ procedure Emailer is
                                      | Twilio_Sms.Sms_Unavailable =>
                                  Failed := Failed + 1;
                                  Log (Tab & ": could not alert "
-                                      & To_String (Alert_Phone) & ": "
+                                      & To_String (To_Phone) & ": "
                                       & Exception_Message (E));
                                  Note_Problem (Tab & ": could not alert "
-                                      & To_String (Alert_Phone) & ": "
+                                      & To_String (To_Phone) & ": "
                                       & Exception_Message (E));
                            end;
                         end if;
@@ -5628,8 +5760,9 @@ procedure Emailer is
          if Has_Unassigned then
             --  Everyone on the schedule has been told, so anyone can take it.
             --  The tab's supervisor, or the alert address when it names none,
-            --  hears too -- unless that address is on the schedule and so has
-            --  had it already.
+            --  hears too, by email or by text as column E of their row asks
+            --  -- unless that address is on the schedule and so has had it
+            --  already.
             if Unassigned_Address /= Null_Unbounded_String
               and then (for all P of People =>
                           Ada.Characters.Handling.To_Lower
@@ -5641,6 +5774,8 @@ procedure Emailer is
                   Boss : constant Person :=
                     (Name      => Unassigned_Name,
                      Address   => Unassigned_Address,
+                     Phone     => Unassigned_Phone,
+                     Prefers   => Unassigned_Prefers,
                      Consented => True,
                      Row       => 1,
                      others    => <>);
@@ -6388,6 +6523,34 @@ procedure Emailer is
                   Tab_Supervisor := Setting.Supervisor;
                   Tab_Supervisor_Name := Setting.Supervisor_Name;
                   Tab_Supervisor_Phone := Setting.Supervisor_Phone;
+                  Tab_Supervisor_Prefers := Setting.Supervisor_Prefers;
+                  --  A supervisor row with nothing in column E. The notice
+                  --  still goes out, by email, so nobody is left untold,
+                  --  but the sheet has not said which way it should go and
+                  --  a row meaning to say Text is indistinguishable from
+                  --  one nobody has filled in yet. Told the way any other
+                  --  problem with what is in the sheet is: logged once and
+                  --  put in the daily report until column E is filled in.
+                  if Tab_Supervisor /= Null_Unbounded_String
+                    and then Tab_Supervisor_Prefers = Null_Unbounded_String
+                  then
+                     declare
+                        Trouble : constant String :=
+                          Wanted & ": the supervisor row says nothing in"
+                          & " column E, so "
+                          & (if Tab_Supervisor_Name /= Null_Unbounded_String
+                             then To_String (Tab_Supervisor_Name)
+                             else To_String (Tab_Supervisor))
+                          & " is only emailed when nobody is scheduled."
+                          & " Put Email, Text or Both there to say which";
+                     begin
+                        Note_Problem (Trouble);
+                        if not Warned.Contains (Trouble) then
+                           Warned.Include (Trouble);
+                           Log (Trouble);
+                        end if;
+                     end;
+                  end if;
                   case Mode is
                      when Dynamic =>
                         Check_Schedule (Book, Schedule, Setting.Template,
